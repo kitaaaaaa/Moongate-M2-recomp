@@ -6,7 +6,7 @@
 cd /j/von-decomp/work/runs
 R=J:/gunblade-tps/roms/vonu; B=${EXE:-../../mbuild/work/von_bot.exe}; N=$1; F=$2
 K=/j/von-decomp/work/scratch/link
-cp $K/bk_master.bin ${N}_bk0.bin; cp $K/bk_slave.bin ${N}_bk1.bin
+cp $K/bk_master${BKS}.bin ${N}_bk0.bin; cp $K/bk_slave${BKS}.bin ${N}_bk1.bin   # BKS=_vh: VERY HARD copies
 W=${M2_WW:-503a00-503a04,503ab0-503ab4}
 env M2_WW=$W M2_BOT=1 M2_BOTMACH=$4 ${6:+M2_BOTP=$6} M2_BOTLOG=${N}_bot1.txt M2_LINK=lk$N:1 M2_BACKUP=${N}_bk1.bin \
   M2_SCRIPT="1900-1906:in0=fe;2000-2006:in0=ef" $B $R $((F+200)) > ${N}_b1.txt 2>&1 &

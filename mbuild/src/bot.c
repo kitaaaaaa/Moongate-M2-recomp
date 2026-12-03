@@ -361,6 +361,48 @@ void bot_inputs(void)
     if (!on) return;
     uint32_t gs = *(uint32_t *)(m2.workram + 0x3A00);   /* 0x503A00 game state */
     if ((*(uint32_t *)(m2.workram + 0x39F4) & 15) != 4) gs = ~0u;   /* only in mode 4, the game (0x5039F4; attract reuses 0x503A00) */
+    /* M2_BOTRETIRE=1 (user: every 10 or so rounds one losing bot does not continue and the winner goes on with the
+     * story; the loser rejoins after a while): versus rounds = entries to the fight (state 10) with the versus flag
+     * 0x503A7C set. On the continue screen after a lost versus, once the count reaches a random 5-15, the bot presses
+     * nothing (its game ends), then waits a random 3600-10800 frames (1-3 minutes) out of the game and inserts a coin
+     * and presses start, which challenges the other board. Both numbers are the bot's choices. */
+    static int retire = -1, vrounds, vthr, out, outwait, joined, lastvs, prevgs;
+    static uint32_t rr;
+    if (retire < 0) {
+        retire = getenv("M2_BOTRETIRE") != NULL;
+        const char *lk = getenv("M2_LINK"), *c = lk ? strrchr(lk, ':') : NULL;
+        rr = 777u + (c ? (uint32_t)atoi(c + 1) * 7919u : 0u);   /* fixed seed per board */
+        rr = rr * 1103515245u + 12345u; vthr = 5 + (int)((rr >> 8) % 11);
+    }
+    if (retire) {
+        int mode4 = gs != ~0u;
+        if (gs == 10 && prevgs != 10) {
+            lastvs = *(int32_t *)(m2.workram + 0x3A7C) != 0;
+            if (lastvs) vrounds++;
+        }
+        prevgs = (int)gs;
+        if (gs == 14 && !out && lastvs && vrounds >= vthr) {   /* retire: let the continue timer run out */
+            out = 1; joined = 0; vrounds = 0;
+            rr = rr * 1103515245u + 12345u; vthr = 5 + (int)((rr >> 8) % 11);
+            rr = rr * 1103515245u + 12345u; outwait = 3600 + (int)((rr >> 8) % 7201);
+            if (log) fprintf(log, "%llu retire: next threshold %d, rejoin in %d\n", (unsigned long long)m2.frame, vthr, outwait);
+        }
+        if (out) {
+            if (mode4 && joined) out = 0;   /* back in the game */
+            else {
+                if (!mode4) {
+                    if (outwait > 0) outwait--;
+                    else {   /* coin (in0 bit 0), then start (bit 4) 100 frames later, repeated every 200 */
+                        static int jc;
+                        int c = jc++ % 200;
+                        if (c < 3) m2_inputs.in0 &= (uint8_t)~0x01;
+                        else if (c >= 100 && c < 103) { m2_inputs.in0 &= (uint8_t)~0x10; joined = 1; }
+                    }
+                }
+                st = IDLE; t = 0; return;
+            }
+        }
+    }
     if (gs == 14) {   /* continue screen (stages.md): start continues if there is a credit (0x3B10, newly pressed) */
         static int ct;
         int c = ct++ % 60;

@@ -844,6 +844,16 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   (bp0-7, dtc06/22/41); jumps per 12000 frames 18-21 against the CPU (19-63 before). Scores (12000 frames, ids 0-7,
   before / shared): 4795 / 4440, 4235 / 7548, 4773 / 6594, 4903 / 4594, 3724 / 3442, 3400 / 3005, 2892 / 3932,
   2227 / 2812; total 30951 / 36368 (the before runs had the bomb off; single runs).
+- Retire and rejoin (user: every 10 or so rounds, random, a losing bot does not continue and the winner goes on to
+  try to complete the story; the loser rejoins after a while; the game on its hardest difficulty). M2_BOTRETIRE=1:
+  versus rounds = fight entries with 0x503A7C set; on the continue screen after a lost versus, once the count reaches
+  a random 5-15, the bot presses nothing, then after a random 3600-10800 frames out of the game inserts a coin and
+  presses start (fixed seed per board). Hardest difficulty: GAME DIFFICULTY 0x1D00021 = 2 (VERY HARD, D = 30,
+  cpuai.md); tools/mkbackup.py takes it as a 4th argument and rewrites the checksum; work/scratch/link/
+  bk_master_vh.bin / bk_slave_vh.bin; runvsbot.sh uses them with BKS=_vh. Run rt1 (70000 frames, Temjin vs Apharmd):
+  board 1 retired at f19603, board 0 then fought the CPU alone (0x504DBC = 216 = 30 x 8 x 18/20 in its first CPU
+  fight, 960, 1728), board 1 rejoined at f24756 (after 3916 frames) and the versus resumed at f26962; board 0
+  retired at f53548, board 1 fought the CPU (864, 1920, 1920) and board 0 rejoined at f61682.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

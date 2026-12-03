@@ -164,6 +164,30 @@ static void timer_write(int i, uint32_t v)
 
 static void uart_pins(void);
 static void comm_tick(void);
+
+/* PORT CHANGE (the user's choice, 2026-12-03; docs/notes.md "Launch sequence ocean colour"): the launch after the
+ * machine confirm issues no colour request for the ocean (rows 29/61/93), so it showed the last attract stage's colours.
+ * On the frame the select block's phase (+0x0C, block 0x51C5B0 + [0x51C850]*0x54) turns 1 in mode 4 game state 4, load
+ * colour-table row 29 from the power-on data 0x2FB6FD0 exactly as 0xE2C80 does (0xE2D70 / request 0xC): 64 RGB triples,
+ * each byte through the u16 table 0x5775B0, stored at entries i and i+128 of the R, G and B rows. */
+static void launch_colours(void)
+{
+    static uint32_t prev_phase;
+    uint32_t mode = *(uint32_t *)(m2.workram + 0x39F4) & 15, gs = *(uint32_t *)(m2.workram + 0x3A00);
+    uint32_t n = *(uint32_t *)(m2.workram + 0x1C850);
+    uint32_t phase = (mode == 4 && gs == 4 && n < 8) ? *(uint32_t *)(m2.workram + 0x1C5B0 + n * 0x54 + 0x0C) : 0;
+    if (phase == 1 && prev_phase != 1) {
+        const uint8_t *s = m2.data + (0x2FB6FD0 - 0x2000000);
+        for (int ch = 0; ch < 3; ch++)
+            for (int i = 0; i < 64; i++) {
+                uint16_t v = *(uint16_t *)(m2.workram + 0x775B0 + 2 * s[3 * i + ch]);
+                uint8_t *row = m2.xlat_page + ch * 0x4000 + 29 * 0x200;
+                memcpy(row + 2 * i, &v, 2);
+                memcpy(row + 0x100 + 2 * i, &v, 2);
+            }
+    }
+    prev_phase = phase;
+}
 static int link_node;
 
 void m2_scheduler(I960 *c)
@@ -198,6 +222,7 @@ void m2_scheduler(I960 *c)
         }
         if (m2.intena & 1) { m2.intreq |= 1; irq_update(); }
         if (link_node >= 0) comm_tick();   /* MAME: m_m2comm->check_vint_irq() after the vblank interrupt */
+        launch_colours();
         if (m2.on_frame) m2.on_frame();
         next = (int64_t)m2.next_vblank;
         for (int i = 0; i < 4; i++)

@@ -1000,12 +1000,17 @@ deck over the ocean, about f2180-2270) before state 5; a second shot press skips
   0xE2F70 (called every frame, f1600-2209 measured) loads rows on request [0x577590] (jump table 0xE2FF4). The attract
   stage [0x5770F0] (RNG & 7 at 0x2E880) is written to the request by 0xC9BD0 / 0xC9CC0. Power-on (0xE2D70) and request
   0xC load rows 21/25/27/29 from 0x2FB6CD0 / 0x2FB7E10 / 0x2BFED8C / 0x2FB6FD0 (row 29: blue ocean).
-- **The launch issues no colour request**: no write to rows 29/61/93 between the coin and f2210 (write log). The ocean
-  shows the rows of the last attract stage: coin f1600 → request 3 at f936, row 29 from 0x2FB6490 (green); coin f9000 →
-  orange/cyan. Same inputs give the same picture; nothing random in the port.
-- This is the game code's behaviour, run unchanged. The user ruled (2026-12-03) that everything works exactly as the
-  arcade hardware does, so the port does not force the power-on colours. Whether a real cabinet shows the same is not
-  measured here (MAME source only), but the code path is the arcade program's.
+- **The launch issues no colour request for the ocean**: no write to rows 29/61/93 between the coin and the stage's
+  own request (f2417, 0xC9C78, run oc7). The only launch request is 50 at phase-1 frame 224 when 0x503A98 == 5
+  (0xCEA60; docs/sections/select.md), which loads rows 1 and 3 only (0xE3CD0). The ocean showed the rows of the last
+  attract stage: coin f1600 → request 3 at f936, row 29 from 0x2FB6490 (green); coin f9000 → orange/cyan.
+- **Port change (the user's choice, 2026-12-03): the launch ocean uses the power-on colours.** board/model2.c
+  launch_colours(), at each vblank: in mode 4 game state 4, on the frame the select block phase (+0x0C of
+  0x51C5B0 + [0x51C850]·0x54) turns 1 (the confirm), row 29 is loaded from 0x2FB6FD0 as 0xE2C80 does (bytes through
+  table 0x5775B0, entries i and i+128 of the R, G and B rows). Rows 21/25/27 (also loaded by power-on and request 0xC)
+  are not touched. Check (window build, same inputs as before): ocean blue at f2210 (coin f1600) and at f9610
+  (coin f9000), the two pictures identical; hangar frame f2140 pixel-identical to the old build; the stage request at
+  f2417 still loads the fight's row 29.
 
 ## Systems documented in separate sections (docs/sections/)
 

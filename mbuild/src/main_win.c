@@ -83,8 +83,20 @@ static void on_frame(void)
     /* 3D screen offsets from the tile chip's sync registers (MAME horizontal_sync_w / vertical_sync_w),
        with the Motor Raid port's base values: crtc_x = 84 + H, crtc_y = 130 + V */
     int16_t hs = m2.stub[0x104] ? *(int16_t *)m2.stub[0x104] : 0, vs = m2.stub[0x106] ? *(int16_t *)m2.stub[0x106] : 0;
+    /* Render-mode bit 0 (0x10000000; MAME render_mode_w "Test Mode", the host owns the framebuffer): VO sets it for the
+       penalty WARNING!! screen (state 27) and sends no polygons. The user chose to show the last 3D frame frozen there
+       (2026-12-03; the real board's picture is not established): while the bit is clear the frame is kept, while it is
+       set the kept frame is drawn instead. */
+    static M2Frame held;
+    const M2Frame *frame3d = &m2.geo_frame;
+    if (m2.render_mode & 1) frame3d = &held;
+    else {
+        if (held.cap < m2.geo_frame.count) { held.cap = m2.geo_frame.count; held.polys = realloc(held.polys, sizeof(M2Poly) * (size_t)held.cap); }
+        if (m2.geo_frame.count) memcpy(held.polys, m2.geo_frame.polys, sizeof(M2Poly) * (size_t)m2.geo_frame.count);
+        held.count = m2.geo_frame.count; held.windows = m2.geo_frame.windows;
+    }
     M2Video in = { m2.tile_ram, m2.char_ram, (const uint16_t *)m2.pal_page, (const uint16_t *)m2.xlat_page,
-                   &m2.geo_frame, (const uint32_t *)m2.texram0, (const uint32_t *)m2.texram1, m2.lumaram, 84 + hs, 130 + vs,
+                   frame3d, (const uint32_t *)m2.texram0, (const uint32_t *)m2.texram1, m2.lumaram, 84 + hs, 130 + vs,
                    NULL, NULL, NULL, NULL, NULL, NULL };
     m2video_frame(&in, r.right - r.left, r.bottom - r.top);
     if (shot_path && m2.frame >= shot_frame) save_shot(r.right - r.left, r.bottom - r.top);

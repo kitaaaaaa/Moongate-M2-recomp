@@ -690,6 +690,10 @@ The user reported the screen going blank before JAGUARANDI (stage index 5). Test
   with it set MAME draws framebuffer memory 0x11600000 / 0x11680000 (draw_framebuffer) instead of polygons. No VO
   instruction has 0x11600000 or 0x11680000 as an operand (tools/xref.py). This port does not use bit 0 for display.
   What the real board shows behind WARNING!! is **not established**.
+- **Port choice (the user's, 2026-12-03): freeze the last 3D frame.** main_win.c keeps a copy of each frame's polygon list
+  while bit 0 is clear and draws that copy while it is set. Check (pen4_6880 / 6915 / 7200, same poked run): f6880
+  and f6915 show the fight scene from before state 27 frozen under the HUD and WARNING!!; f7200 (bit 0 clear again)
+  shows the next screen (UNKNOWN silhouette, tiles only) normally. The headless build is not affected.
 - M2_POKE (src/script.c): "frame:addr=hex,..." 32-bit work-RAM writes at a frame, for test runs only.
 
 ## Systems documented in separate sections (docs/sections/)
@@ -777,3 +781,4 @@ reproducibility.
   byte for byte (cycles 1064770007, work RAM at f1600 and f2449). tools/runvs.sh and rec_songs.sh now use mbuild.
   Linked versus explained and made repeatable (runs vs6-vs9, "Linked versus").
 - 2026-12-03: penalty WARNING screen (state 27) examined with a poked run ("Penalty WARNING screen"); M2_POKE added.
+- 2026-12-03: WARNING screen now freezes the last 3D frame (user's choice).

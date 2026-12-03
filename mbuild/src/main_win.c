@@ -133,7 +133,10 @@ int main(int argc, char **argv)
     RegisterClassA(&wc);
     RECT r = { 0, 0, 496 * scale, 384 * scale };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    hwnd = CreateWindowA("gunblade", "Virtual-On (measurement build)", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+    char title[96] = "Virtual-On (measurement build)";   /* linked windows: the board number from M2_LINK name:board */
+    { const char *lk = getenv("M2_LINK"), *c = lk ? strrchr(lk, ':') : NULL;
+      if (c && c[1]) snprintf(title, sizeof title, "Virtual-On (measurement build) - board %s", c + 1); }
+    hwnd = CreateWindowA("gunblade", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
                          r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
     HGLRC rc;
     if (!gl_create_context(hwnd, &dc, &rc)) return 1;

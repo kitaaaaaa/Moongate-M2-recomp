@@ -494,7 +494,7 @@ void bot_inputs(void)
     int los = v2 ? 1 : line_of_sight(G[G_LOSH].v);
     if (los) { detour = 0; covtry = 0; }
     int aimed = (v2 ? ad <= 0x800 : lock) && !odown && los;
-    int turn = 0;
+    int turn = 0, br = 0;   /* br: decision branch taken in IDLE (log) */
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
     t++;
     if (shotlock) shotlock--;
@@ -560,22 +560,27 @@ void bot_inputs(void)
         } else if (jtest) {
             if ((act == 0 || act == 16) && ++jtt > 120) { st = JSHOT; t = 0; jtt = 0; jfired = 0; }
         } else if (!v2 && G[G_CQ].v > 0.5f && close && los && !odown && (ground || act == 11)) {
+            br = 1;
             l |= LV_RIGHT; r |= LV_LEFT;   /* guard: levers inward */
             if (act == 11 && cqt > G[G_CQHOLD].v && !shotlock) {   /* counter from the guard: R or L with its close bit */
                 if (rb(P + 0x1DE) & 2) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
                 else if (rb(P + 0x1DD) & 2) { firel = 3; shotlock = (int)G[G_SHOTLOCK].v; }
             }
         } else if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
+            br = 2;
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
         } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && (bok(MV_DODGE) || bok(MV_JUMP)) && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
+            br = 3;
             int jd = !v2 && (act == 0 || act == 16) && bok(MV_JUMP) && (rnd < G[G_JDODGE].v || !bok(MV_DODGE));
             if (jd) { st = JSHOT; t = 0; jfired = 0; bore[MV_JUMP] += 1; }
             else if (bok(MV_DODGE)) { st = DASH; t = 0; side = dside; bore[MV_DODGE] += 1; }
         } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && bok(MV_FDASH) && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
+            br = 4;
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
             bore[MV_FDASH] += 1;
         } else if (cover_try) {   /* behind cover: guard attack, else dash around (see "cover" gene) */
+            br = 5;
             if (gpick >= 0 && !shotlock && shot == 1) {
                 if (gpick == 3) fire = 3; else if (gpick == 4) firel = 3; else firec = 3;
                 guard = 4; shotlock = (int)G[G_SHOTLOCK].v; covtry++;
@@ -585,21 +590,28 @@ void bot_inputs(void)
             else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
         } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && bok(MV_JUMP) && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
                    ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
+            br = 6;
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
             bore[MV_JUMP] += 1;
         } else if (ad > G[G_JUMPAD].v && ground && bok(MV_JUMP)) {   /* off target: jump to turn onto it (user: allowed while
             * walking; outward levers start the jump in action 0 and 15-17, 0x381E4, moves.md) */
+            br = 7;
             st = JUMP; t = 0; bore[MV_JUMP] += 1;
-        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && ad <= G[G_JUMPAD].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
+        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (ad <= G[G_JUMPAD].v || !bok(MV_JUMP)) && (act == 0 || act == 15 || act == 16 || act == 17)) {
+            br = 8;
             /* unlocked: stick-turn toward the spring aim until |d| <= 0x1FF sets the lock (standing P, no turbo). Small
              * turns only (user: jump cancel for big turns, stick turn for small); above jump_ad the jump turn above
-             * (run jt1: stick turns of 6162-10815 took 30-110 frames, jump turns 10-12) */
+             * (run jt1: stick turns of 6162-10815 took 30-110 frames, jump turns 10-12). Also above jump_ad while the
+             * jump is bored (user: it did not turn while walking; run jt9: all 1070 walking frames > 4096 off and
+             * unlocked had the jump rating >= bore_max, and nothing turned the robot) */
             float pm = ad <= 0x17FF ? PM_WIN : PM_OUT;
             turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), pm);
             if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
         } else if (odown && dist < G[G_DOWND].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
+            br = 9;
             l |= LV_DOWN; r |= LV_DOWN;   /* both levers back: walk away from the downed opponent */
         } else {
+            br = 10;
             if (inblast && bs < 0 && aimed && shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel &&
                 !firec && (rb(P + 0x1DD) & 1)) {
                 firel = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* opponent in blast reach: throw the bomb first */
@@ -703,8 +715,8 @@ void bot_inputs(void)
         if (kd >= 73 && kd <= 78) { lz++; if (rs(P + 0x200 + k * 0x20 + 2) & 0x400) lzh++; }
     }
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
-                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh);
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh, br, bore[MV_JUMP]);
 }

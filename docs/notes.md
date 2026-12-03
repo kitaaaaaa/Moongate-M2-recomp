@@ -883,6 +883,12 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   Now: stick turn only for 0x1FF < |d| <= jump_ad; Raiden's laser steering (c_steer) is dropped above jump_ad; the
   jump turn starts in actions 0 and 15-17 (user: jump cancels are allowed when walking; outward levers start the jump
   in 0, 15-17, 0x381E4, moves.md). Runs jt7 (Temjin) / jt8 (Raiden): no stick turn above 4096 (max 3972 / 2967).
+  User: it did not seem able to turn while walking. Run jt9 (log field br = branch taken in IDLE, bj = jump boredom
+  rating): 1070 walking frames more than 4096 off and unlocked went to the plain walk branch, all with bj >= bore_max
+  (2.00-2.62), so neither the jump turn nor the stick turn ran. Now the stick turn also takes |d| > jump_ad while the
+  jump is bored. Runs jt10 (Temjin) / jt11 (Raiden): such frames 1070 → 59 / 62, all now in the stick-turn branch;
+  walking stick-turn frames 38 → 77 (Temjin), 10 → 102 (Raiden). Single runs; results hp 480/1000 (jt10) and 0/692
+  (jt11).
 - Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, jump only
   as a last resort). Locked, no line of sight, action 0/16: the ready guard attack with the highest guard weight
   (levers inward + shot, action 14), else a side dash toward detour_side, else walk the detour while the shot lock

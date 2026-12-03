@@ -612,6 +612,30 @@ fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c).
   remote robot on each board followed the other board's robot 0 (e.g. vs6 master robot 1 z 60.0 / 62.0 at f4400 /
   f4450 = slave robot 0).
 
+## Bot (mbuild/src/bot.c, M2_BOT=1, added 2026-12-03)
+
+User request: a bot that plays Virtual-On (Temjin) from the game's own RAM state, modelled on the Gunblade NY
+autoplay (J:\gunblade-tps\srcutoplay.c: targets from the game's hit-test tables, incoming shots first). It plays
+only in the fight (state 10); coin/start come from M2_SCRIPT. tools/runbot.sh <name> <frames> runs it on board 0 of
+two linked boards (log <name>_bot.txt). Techniques named by the user: **jump cancel** (jump, then guard = levers
+inward while rising) and **watari dash** (dash, then the opposite direction + turbo).
+
+- Jump cancel, measured (runs jc3/jc6/jc10/jc20, jump f2450-2452): inward at f2453 (still action 22) is ignored; inward
+  from f2456 / 2460 / 2470 gives action 29 the same frame, landing (25) 1 / 3 / 7 frames later, standing 0 at f2476 /
+  2482 / 2496. During the rise (23) the yaw obj+0x184 equals the angle to the opponent obj+0x84 every frame (jc3).
+  After the cancel the yaw stops following (jc10: 37 from f2460 while the angle went on to 2024). Run jcT1 (turned away
+  first, jump at f2530, cancel at f2538): the yaw moved 26062 → 21555 → 13939 toward the opponent and stopped there,
+  short of it (about −1164): cancelling too early leaves the turn unfinished, which matches the user's "a small amount
+  of time must take place between the two for the robot to complete a rotation".
+- Shots: a 1-frame press did not fire (bot2 f2398); 3 frames do.
+- bot runs (repeatable: bot1 and bot2 logs identical up to f4000). v1 (strafe, jump-cancel to re-aim, dodge by an
+  instant watari cancel when a shot was within 150): bot1 survived the stage-1 round (734/1000) but never hit; with
+  3-frame shots (bot3/bot4) it won stage 1 (KO f5225, f9221) and lost the first stage-2 round (f11502, Dorkas):
+  most hits landed while it stood in action 32 right after an early cancel (bot5). v2 (closest-approach prediction of
+  each enemy shot, side dash off its path, dash shots, cancel only when no shot is coming): bot6 won stages 1 and 2
+  (f3819, f8031, f10408) and lost at stage 3 (f12241). The user notes the CPU gets harder and more active stage by
+  stage.
+
 ## Playing the game (window build, added 2026-12-02)
 
 The user said JAGUARANDI and Z-GRADT are reached only by a human player, so values for ids 8 and 9 need a human to
@@ -824,3 +848,5 @@ reproducibility.
   obj+0x150 = vertical velocity (damage.md); obj+0x48 = slot << 8 | kind (weapons.md "Hit source"); KO win at the
   last stage and states 17/18 measured with pokes (stages_late.md); dashes end through 32 at the arena wall
   (moves.md). machine_3.md's +0x658 row corrected.
+- 2026-12-03: link-start wait applied to mbuild (repeatable linked runs). Bot added ("Bot" above): v2 clears stages
+  1-2. Z-GRADT phase workflow wf_7aaa2c47-dae finished; its results are not yet written up (user: set aside).

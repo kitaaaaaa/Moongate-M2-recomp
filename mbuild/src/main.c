@@ -73,6 +73,7 @@ static void on_frame(void)
         extern void script_inputs(void);
         m2_inputs.in0 = m2_inputs.in1 = m2_inputs.in2 = 0xff;
         script_inputs();
+        { extern void bot_inputs(void); bot_inputs(); }   /* M2_BOT=1 (src/bot.c) */
     }
     {   /* DEBUG: M2_AIMLOG=<file>: per frame, the inputs a0 a2 and the centre of the crosshair's polygons (texture
            header 0x00C0 in window 4) at their screen position, projected as the renderer does; "-" when none */

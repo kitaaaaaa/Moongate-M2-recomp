@@ -78,6 +78,7 @@ static void on_frame(void)
     { extern uint64_t dbg_frame; dbg_frame = m2.frame; }   /* M2_WW / M2_RW / M2_CALLS logs (src/cpu/i960_rt.c) */
     input_update(hwnd);
     { extern void script_inputs(void); script_inputs(); }   /* test runs: M2_SCRIPT (src/script.c) */
+    { extern void bot_inputs(void); bot_inputs(); }   /* M2_BOT=1 (src/bot.c) */
     RECT r;
     GetClientRect(hwnd, &r);
     /* 3D screen offsets from the tile chip's sync registers (MAME horizontal_sync_w / vertical_sync_w),

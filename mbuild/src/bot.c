@@ -212,8 +212,9 @@ static struct { const char *n; float v; } G[] = {
     { "queue", 1 },
     /* Boredom (user: the bot needs a boring rating so it does not do the same thing too many times in a row; it got
      * caught in jump loops): each start of a move adds 1 to its rating, which halves every bore_hl frames; a move whose
-     * rating is at or above bore_max is skipped. Moves: any jump (turn, shot, dodge; with separate ratings the bot
-     * alternated them, runs dtb*), dash dodge, forward dash. One jump lasts about 200 frames. */
+     * rating is at or above bore_max is skipped. Moves: jump shot and jump dodge (one rating; with separate ratings
+     * the bot alternated them, runs dtb*), dash dodge, forward dash. The jump turn is outside it (user: jump turning
+     * cannot affect boredom, it is a critical strategy). One jump lasts about 200 frames. */
     { "bore_hl", 600 }, { "bore_max", 2 },
     /* Raiden's laser (user: it needs to be steered before firing): its 8 kind-73 projectiles fly along the yaw
      * obj+0x184 at the spawn and do not home (0xA7EFC, kind 73 turn limits 0); the yaw does not move during action 1,
@@ -593,17 +594,16 @@ void bot_inputs(void)
             br = 6;
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
             bore[MV_JUMP] += 1;
-        } else if (ad > G[G_JUMPAD].v && ground && bok(MV_JUMP)) {   /* off target: jump to turn onto it (user: allowed while
-            * walking; outward levers start the jump in action 0 and 15-17, 0x381E4, moves.md) */
+        } else if (ad > G[G_JUMPAD].v && ground) {   /* off target: jump to turn onto it (user: allowed while walking;
+            * outward levers start the jump in action 0 and 15-17, 0x381E4, moves.md). Outside the boredom rating (user:
+            * jump turning cannot affect boredom, it is a critical strategy) */
             br = 7;
-            st = JUMP; t = 0; bore[MV_JUMP] += 1;
-        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (ad <= G[G_JUMPAD].v || !bok(MV_JUMP)) && (act == 0 || act == 15 || act == 16 || act == 17)) {
+            st = JUMP; t = 0;
+        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && ad <= G[G_JUMPAD].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
             br = 8;
             /* unlocked: stick-turn toward the spring aim until |d| <= 0x1FF sets the lock (standing P, no turbo). Small
              * turns only (user: jump cancel for big turns, stick turn for small); above jump_ad the jump turn above
-             * (run jt1: stick turns of 6162-10815 took 30-110 frames, jump turns 10-12). Also above jump_ad while the
-             * jump is bored (user: it did not turn while walking; run jt9: all 1070 walking frames > 4096 off and
-             * unlocked had the jump rating >= bore_max, and nothing turned the robot) */
+             * (run jt1: stick turns of 6162-10815 took 30-110 frames, jump turns 10-12) */
             float pm = ad <= 0x17FF ? PM_WIN : PM_OUT;
             turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), pm);
             if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }

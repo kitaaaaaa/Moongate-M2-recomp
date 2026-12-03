@@ -889,6 +889,10 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   jump is bored. Runs jt10 (Temjin) / jt11 (Raiden): such frames 1070 → 59 / 62, all now in the stick-turn branch;
   walking stick-turn frames 38 → 77 (Temjin), 10 → 102 (Raiden). Single runs; results hp 480/1000 (jt10) and 0/692
   (jt11).
+  User: jump turning cannot affect boredom, it is a critical strategy. Now the jump turn neither adds to nor is
+  stopped by the jump rating (jump shots and jump dodges still are), and the stick-turn fallback above jump_ad is
+  removed again. Runs jt12 (Temjin) / jt13 (Raiden): no walking frames left more than 4096 off with nothing turning
+  (59 / 62 in jt10 / jt11), jump turns 13 / 17, no stick turn above 4096; hp 180/602 and 1090/1000 (single runs).
 - Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, jump only
   as a last resort). Locked, no line of sight, action 0/16: the ready guard attack with the highest guard weight
   (levers inward + shot, action 14), else a side dash toward detour_side, else walk the detour while the shot lock

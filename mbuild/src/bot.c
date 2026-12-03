@@ -82,7 +82,25 @@ static int line_of_sight(float h) { return los_line(rf(P + 0xC) + h, rf(O + 0xC)
  * heights 53.10 / 69.02 / 41.87 / 41.87 / 37.82 / 64.98 / 41.87 / 59.40). The shots then fly toward the opponent
  * (spcjRa: kind 11 from 62.27 down to it). Take-offs from other floor heights were not measured. */
 static const float JSHOTY[8] = { 62.27f, 75.71f, 47.82f, 47.14f, 39.72f, 76.35f, 50.84f, 74.12f };
+/* Damage per second of R / L / C used alone (user: Temjin's centre weapon is weaker, most other robots' is strong):
+ * runs wt<id><r|l|c>, 8000 frames against the CPU, only that weapon (no guard / dash / jump shots), opponent hp lost
+ * per fight frame x 60. Few hits per run (1-41), single runs: rough values. */
+static const float WDPS[8][3] = {
+    { 19.8f, 8.4f, 16.9f }, { 24.8f, 12.9f, 9.2f }, { 12.0f, 11.5f, 18.0f }, { 13.7f, 13.5f, 6.0f },
+    { 14.6f, 10.0f, 10.6f }, { 15.5f, 21.4f, 9.1f }, { 22.2f, 12.5f, 23.4f }, { 18.4f, 12.6f, 19.1f },
+};
 
+static float G_get(int i);
+/* weight of option o (0-2 R / L / C, 3-5 their guard attacks) for machine id m: the plain options' gene weights
+ * scaled by the measured damage per second relative to the machine's best weapon */
+static float wweight(int o, int m)
+{
+    if (o >= 3) return G_get(o);
+    float mx = WDPS[m][0];
+    if (WDPS[m][1] > mx) mx = WDPS[m][1];
+    if (WDPS[m][2] > mx) mx = WDPS[m][2];
+    return G_get(o) * WDPS[m][o] / mx;
+}
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
 enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT };
 
@@ -109,8 +127,10 @@ static struct { const char *n; float v; } G[] = {
     { "down_dist", 100 },   /* opponent down: back away while closer than this (obj+0x7C) */
     { "far_dist", 150 },    /* farther than this: walk toward the opponent (user: shots are less accurate far away) */
     /* Weapon weights (user: use every weapon to the maximum): when locked and able to shoot, the bot fires the ready
-     * option with the highest weight (ready bit 0 of +0x1DE R / +0x1DD L / +0x1DF C); below 0.1 = never. Defaults in
-     * the order of Temjin's damage table (weapons.md): guard L 180, guard R 2 x 60-120, R 80-140, L 100, C 20. */
+     * option with the highest weight (ready bit 0 of +0x1DE R / +0x1DD L / +0x1DF C); below 0.1 = never. R / L / C
+     * weights are scaled per machine by the measured damage per second (WDPS, wweight); defaults 1, so the machine's
+     * strongest weapon comes first. Guard defaults in the order of Temjin's damage table (weapons.md): guard L 180,
+     * guard R 2 x 60-120. */
     { "guard_dist", 200 },
     /* Forward-dash attack (user: forward dash attacks are powerful; being brave beats running away): both levers up +
      * turbo (in1 = in2 = 0xDD, run dsfwd) and the R shot in the dash (Temjin kind 8 x2, 100-260 each, weapons.md). */
@@ -119,7 +139,7 @@ static struct { const char *n; float v; } G[] = {
     { "los_h", 11.5f },     /* shot height above the robot for the line-of-sight test (run pbD3300: C y 11.53, R 11.99) */
     { "cq_guard", 1 }, { "cq_hold", 20 },
     { "fdash", 1 }, { "fd_min", 60 }, { "fd_max", 250 }, { "fd_cd", 120 },  /* guard attacks only from a sideways walk and closer than this */
-    { "w_r", 0.8f }, { "w_l", 0.55f }, { "w_c", 0.1f }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
+    { "w_r", 1 }, { "w_l", 1 }, { "w_c", 1 }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
     /* Jump shot: jshot > 0.5 jumps when the opponent is locked but behind cover and the line from the apex is clear;
      * jdodge = share of dodges done as a jump instead of a side dash; jcd = frames between jump shots. */
     { "jshot", 1 }, { "jdodge", 0.3f }, { "jcd", 120 },
@@ -128,6 +148,7 @@ enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTL
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
        G_JSHOT, G_JDODGE, G_JCD, G_N };
 #define HIT_R (G[G_HITR].v)
+static float G_get(int o) { return G[G_WR + o].v; }
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
 {
@@ -392,7 +413,7 @@ void bot_inputs(void)
                 float best = 0.1f;
                 int gok = act == 16 && strafing && dist <= G[G_GDIST].v;   /* guard: sideways walk, close enough */
                 for (int o = 0; o < 6; o++)
-                    if (rdy[o % 3] && (o < 3 || gok) && G[G_WR + o].v > best) { best = G[G_WR + o].v; pick = o; }
+                    if (rdy[o % 3] && (o < 3 || gok) && wweight(o, mid) > best) { best = wweight(o, mid); pick = o; }
                 if (pick >= 0) {
                     if (pick % 3 == 0) fire = 3; else if (pick % 3 == 1) firel = 3; else firec = 3;
                     if (pick >= 3) guard = 4;
@@ -432,7 +453,7 @@ void bot_inputs(void)
             float best = 0.1f;
             if (jtest) pick = 0;
             else if (lock && !odown && los_air)
-                for (int o = 0; o < 3; o++) if (rdy[o] && G[G_WR + o].v > best) { best = G[G_WR + o].v; pick = o; }
+                for (int o = 0; o < 3; o++) if (rdy[o] && wweight(o, mid) > best) { best = wweight(o, mid); pick = o; }
             if (pick == 0) fire = 3; else if (pick == 1) firel = 3; else if (pick == 2) firec = 3;
             if (pick >= 0) { jfired = 1; shotlock = (int)G[G_SHOTLOCK].v; }
         }

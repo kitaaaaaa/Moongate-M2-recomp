@@ -768,6 +768,28 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   jump about 209 frames); stages 1-4 won by KO, a round lost at f12021, then won at f14615. Totals dealt 4733, taken
   2478, score 8337 (los1 without jumps: 5323 / 2608, no round lost, score 9119): jumping costs about as much as it
   deals here, as the user said it is risky.
+- Weapon damage per machine (user: Temjin's centre weapon is weaker, most other robots' is strong; Apharmd works like
+  Temjin). With w_c 0.1 the bot never fired a plain C (the pick needs a weight above 0.1). Runs wt<id><w> (8000 frames
+  against the CPU, gene files work/scratch/wt_r|l|c.txt: only that weapon, no guard / dash / forward-dash / jump shots
+  or C block), opponent hp drops in the bot log:
+
+  | id | R hits, per hit, per s | L | C |
+  |---|---|---|---|
+  | 0 Temjin | 11, 138, 19.8 | 6, 128, 8.4 | 24, 61, 16.9 |
+  | 1 Viper2 | 30, 56, 24.8 | 7, 156, 12.9 | 3, 258, 9.2 |
+  | 2 Belgdor | 11, 100, 12.0 | 4, 230, 11.5 | 10, 133, 18.0 |
+  | 3 Raiden | 6, 191, 13.7 | 9, 125, 13.5 | 1, 500, 6.0 |
+  | 4 Dorkas | 14, 91, 14.6 | 5, 183, 10.0 | 5, 195, 10.6 |
+  | 5 Fei-Yen | 41, 34, 15.5 | 14, 118, 21.4 | 5, 167, 9.1 |
+  | 6 Apharmd | 23, 67, 22.2 | 10, 105, 12.5 | 6, 255, 23.4 |
+  | 7 Bal-Bas-Bow | 24, 62, 18.4 | 10, 103, 12.6 | 15, 99, 19.1 |
+
+  Single runs with few hits (a "hit" = one frame with an hp drop), so rough. Apharmd's C measured the highest here,
+  which disagrees with the user's remark (6 hits only). Temjin's C did 61 per hp drop, not the 20 of +0x4A in pbD3300
+  (**unexplained**). The bot now scales the R / L / C weights by these values relative to the machine's best (WDPS,
+  wweight); w_r / w_l / w_c default 1. Check (wc0/2/6/7, default genes): presses R / L / C = Temjin 46 / 0 / 0,
+  Belgdor 36 / 2 / 17, Apharmd 31 / 0 / 16, Bal-Bas-Bow 17 / 0 / 5. Temjin's R is ready nearly every time, so its
+  L and C stay unused.
 
 ## Playing the game (window build, added 2026-12-02)
 

@@ -5,8 +5,8 @@
 A population of gene files (the bot's tuning values, mbuild/src/bot.c G[]) plays linked bot-vs-bot versus games
 (tools/runvsbot.sh), both bots of a game on the same random machine (with random pairs the matchup decided most of
 the score: run 1, work/evolve_run1). Score of a bot in a game = damage dealt - damage taken / 2 (bravery, user request)
-(from the per-frame "hp own/opp" in its bot log) + 500 per round won - 500 per round lost (0x503AB0 = 3 / 4 in the
-write log). After each generation the better half survives and the rest is replaced by children: each gene taken
+(from the per-frame "hp own/opp" in its bot log) + 700 per KO win plus (3600 - frames the round took) / 6 (a quick
+KO is cooler, user request), + 200 per round won on time, - 500 per round lost (0x503AB0 = 3 / 4 in the write log). After each generation the better half survives and the rest is replaced by children: each gene taken
 from one of two parents (picked by score), then mutated. Nothing here is a fact about the game; the genes are the
 bot's own choices.
 
@@ -83,16 +83,27 @@ def write_genes(path, g):
 def score(botlog, wlog):
     dealt = taken = 0
     po = pp = None
+    kos, ko_bonus = 0, 0.0
+    start = last = None
+    ko_done = False
     if os.path.exists(botlog):
         for line in open(botlog):
             w = line.split()
             if 'hp' not in w:
                 continue
+            f = int(w[0])
+            if last is None or f != last + 1:   # the log has fight frames only: a gap starts a new round
+                start, ko_done = f, False
+            last = f
             o, p = (int(x) for x in w[w.index('hp') + 1].split('/'))
             if po is not None and o < po:
                 taken += po - o
             if pp is not None and p < pp:
                 dealt += pp - p
+            if p <= 0 and o > 0 and not ko_done:   # KO of the opponent: the quicker, the better (user request)
+                kos += 1
+                ko_done = True
+                ko_bonus += max(0, 3600 - (f - start)) / 6
             po, pp = o, p
     won = lost = 0
     if os.path.exists(wlog):
@@ -101,8 +112,10 @@ def score(botlog, wlog):
             if len(w) >= 6 and w[0] == 'W' and w[3] == '00503ab0':
                 won += w[5] == '00000003'
                 lost += w[5] == '00000004'
-    # user: being brave is more effective than running away (and looks cooler): damage taken counts half
-    return dealt - 0.5 * taken + 500 * (won - lost), dict(dealt=dealt, taken=taken, won=won, lost=lost)
+    timeover = max(0, won - kos)
+    # user: being brave beats running away (damage taken counts half); a quick KO is cooler than a win on time
+    sc = dealt - 0.5 * taken + 700 * min(kos, won) + ko_bonus + 200 * timeover - 500 * lost
+    return sc, dict(dealt=dealt, taken=taken, won=won, lost=lost, ko=kos, ko_bonus=round(ko_bonus))
 
 
 def play(gen, games, frames, par):

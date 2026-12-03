@@ -729,6 +729,11 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   f2462 with the CPU at distance 23-26 (ceR both right, ceDD inward + down, ceL left lever only) ended it at f2480
   (24 frames from entry) and then walked. No input tried slid while staying in action 11; whether the game has a
   guarded slide is **not established** (no run had the opponent attacking during the guard).
+- Score (user: winning by time over is less cool than a quick victory): evolve.py now gives +700 per KO win (the
+  opponent's health in the bot log reaches 0) plus (3600 − frames from the round's first fight frame to the KO) / 6,
+  +200 per round won on time (counted wins 0x503AB0 = 3 minus KOs), −500 per round lost, plus dealt − taken/2. On
+  older runs: cq1 4 KOs (speed bonus 1462); vb1's Viper2 side 2 wins, 1 of them a KO. Run 5 continues from its
+  generation 4 with this score.
 
 ## Playing the game (window build, added 2026-12-02)
 

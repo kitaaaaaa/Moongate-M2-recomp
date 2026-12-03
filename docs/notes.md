@@ -749,6 +749,10 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   first pick is still M2_BOTMACH. M2_BOTKEEP=1 keeps the machine (evolve.py sets it, so both bots of a game stay on
   the same machine). Check, run nm2 (bot with all weapon weights 0, so it loses): continue state 14 at f6989, select
   at f7052, cursor moved to 4 (id 1), 0x503A98 written 0 -> 1 at f7133, fight from f7830.
+- All robot pairs (user: run evolution matches for every combination of robots, not all at once). From generation 15
+  each generation of evolve.py plays all 64 robot pairs (mirror matches included), 8 games (16 emulators) at a time.
+  Board 0 of game (m0, m1) gets bot (m0 + m1) % 8, board 1 bot (m1 + 3·m0 + 1) % 8, through a random relabelling, so
+  each bot plays 16 games: every robot once per board, against every opponent robot once per board.
 
 ## Playing the game (window build, added 2026-12-02)
 

@@ -592,8 +592,8 @@ play.
   bit1 dash, bit4 down, bit5 up, bit6 right, bit7 left; IN0 from MAME's `model2` ports.
 - Keyboard: 5 coin, 1 start, F2 test, F1 service; **W A S D** left lever, **Q** left shot, **E** left turbo; **I J K
   L** right lever, **U** right shot, **O** right turbo. Xbox pad: left stick or d-pad = left lever, right stick =
-  right lever, LT / X = left shot / turbo, RT / B = right shot / turbo (changed 2026-12-03 at the user's request; was
-  LB / LT and RB / RT), Start = start, Back = coin. Keys count
+  right lever, LT / LB = left shot / turbo, RT / RB = right shot / turbo (changed 2026-12-03 at the user's request; was
+  LB / LT and RB / RT, then X / B for the turbos), Start = start, Back = coin. Keys count
   only while the window is in front.
 - The window build now also takes M2_WW / M2_RW / M2_CALLS / M2_DBGF (dbg_init in main_win.c). The log goes to
   work/von_log.txt under the folder it is started from.

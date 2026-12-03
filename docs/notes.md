@@ -645,3 +645,8 @@ reproducibility.
 - 2026-12-02: linked versus works in the build after the link-RAM burst fix ("Linked versus" above; runs vs2-vs5,
   vs5 did not enter versus). Virtual-On controls added to the window build so the user can play to ids 8 / 9
   ("Playing the game"). tools/runvs.sh and tools/mkbackup.py added.
+- 2026-12-02: workflow wf_272aeab9-c60 finished (14 agents, each section checked by an independent agent). Its
+  sections are committed as written: stages_late.md, copro_cmds.md, cpu_tactics.md, special_shots.md,
+  damage_detail.md, animation_data.md, docs/c/. **Not yet merged** into names.tsv / symbols.tsv / functions.md or the
+  sections index above. stages_late.md reports stage 9 (id 9, Z-GRADT) reached by a scripted player with 5 s rounds
+  and WINNING BY DECISION on (runs stgF3/stgF4, identical logs). Stage 5 (id 8) and a KO of id 9 were not reached.

@@ -710,6 +710,17 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   the evolution score counts damage taken half (dealt − taken/2). Run brave1 (16000 frames, against the CPU):
   stage 1 won at f3282 / f4975 (wp2: f4597 / f5712), stage 2 one round lost (f7520) and won (f12185), stage 3 lost
   (f14679); dealt 4827, taken 2798. Evolution run 3 (old genes) was stopped at generation 2 (work/evolve_run3).
+- Close quarters (user: within close range hold the guard, the inward lever combination; one can then slide left /
+  right somehow, perhaps by holding a lever in the slide direction). Measured (run2.sh, walk forward f2400-2449,
+  inward from f2450, CPU at distance 31): action 11 from f2456. Inward held (cq0): the robot stood in 11 until f2540
+  (CPU moved off to about 99). Levers changed at f2500 to both right (cqR), both left (cqL), left right + right
+  down-left (cqa) or left right + right up-left (cqb): action 11 ended at f2508 (action 0) and the robot walked (x
+  ±1.5 per frame, or diagonally back / forward). So none of these slid while guarding; how the slide is done is
+  **not established**. The bot now holds the levers inward while the R or L close bit1 is set (Temjin ranges 55 / 15;
+  C's 100 is left out) and, after gene cq_hold (20) frames in action 11, presses R or L (close counter, actions 12 /
+  13). Run cq1 (16000 frames, against the CPU): stages 1-4 won (f3282, f5296, f7568, f10188), lost at stage 5
+  (f15220); 5 guards, 3 counters (action 12); dealt 4286, taken 2203. Evolution run 4 stopped at generation 0
+  (work/evolve_run4) to restart with these genes.
 
 ## Playing the game (window build, added 2026-12-02)
 

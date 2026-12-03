@@ -66,11 +66,14 @@ static struct { const char *n; float v; } G[] = {
     { "guard_dist", 200 },
     /* Forward-dash attack (user: forward dash attacks are powerful; being brave beats running away): both levers up +
      * turbo (in1 = in2 = 0xDD, run dsfwd) and the R shot in the dash (Temjin kind 8 x2, 100-260 each, weapons.md). */
+    /* Close quarters (user: within close range hold the guard): levers inward -> action 11 (moves.md); the guard holds
+     * while inward and any close bit1 is set (special_shots.md); R / L from it give the close attacks 12 / 13. */
+    { "cq_guard", 1 }, { "cq_hold", 20 },
     { "fdash", 1 }, { "fd_min", 60 }, { "fd_max", 250 }, { "fd_cd", 120 },  /* guard attacks only from a sideways walk and closer than this */
     { "w_r", 0.8f }, { "w_l", 0.55f }, { "w_c", 0.1f }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
-       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
+       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
 #define HIT_R (G[G_HITR].v)
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
@@ -188,7 +191,7 @@ void bot_inputs(void)
 {
     static int on = -1;
     static FILE *log;
-    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd;
+    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
     static float aim, aimv;
     static int mach = -1, pid = -1;
     if (on < 0) {
@@ -274,9 +277,17 @@ void bot_inputs(void)
     if (fdcd) fdcd--;
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
 
+    int close = (rb(P + 0x1DD) | rb(P + 0x1DE)) & 2;   /* close-range bit1 of R or L (Temjin ranges 55 / 15; C 100 left out, weapons.md) */
+    cqt = act == 11 ? cqt + 1 : 0;
     switch (st) {
     case IDLE:
-        if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
+        if (!v2 && G[G_CQ].v > 0.5f && close && !odown && (ground || act == 11)) {
+            l |= LV_RIGHT; r |= LV_LEFT;   /* guard: levers inward */
+            if (act == 11 && cqt > G[G_CQHOLD].v && !shotlock) {   /* counter from the guard: R or L with its close bit */
+                if (rb(P + 0x1DE) & 2) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
+                else if (rb(P + 0x1DD) & 2) { firel = 3; shotlock = (int)G[G_SHOTLOCK].v; }
+            }
+        } else if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
         } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
             st = DASH; t = 0; side = dside;

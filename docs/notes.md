@@ -92,7 +92,9 @@ centred or an impossible combination (3, 7, 11-15).
   the same order. **Tied by code (docs/sections/machine_8_9.md):** every parameter block holds the machine's
   name at block + 0x6BC, read through 0x19270[id] by 15 sites in the ranking/record code (0xE47B0 etc.). Id 8 =
   JAGUARANDI and id 9 = "ZIG-RAHT" (that spelling is in the block; the 0x18160/0x192A0 tables spell it Z-GRADT).
-  Which spelling appears on screen was not viewed.
+  Which spelling appears on screen was not viewed. **From the user (2026-12-02): Z-GRADT is the name of the final
+  boss.** That fits the code: id 9 is the opponent of the last stage record (stage index 9, the "LAST STG" round-time
+  setting, docs/sections/select.md).
 
 ## Robot objects
 
@@ -522,7 +524,7 @@ byte 0x5D, shown as "]").
 | 6 | APHARMD | SHOTGUN / BOMB / TONGFER | 1100 | 3.25 / 1.65 / 2.2 | 1.6 | 0.03 | 4.2 | 30 / 120 | [machine_6.md](sections/machine_6.md) |
 | 7 | BAL-BAS-BOW | RING LASER / F MINE / HAND BIT | 600 | 1.4 / 1.75 / 1.7 | 2.7 | 0.06 | 2.3 | 120 / 120 | [machine_7.md](sections/machine_7.md) |
 | 8 | JAGUARANDI | R-WEAPON / L-WEAPON / RL-WEAPON | 3000 | 2.8 / 0.7 / 1.9 | 1.24 | 0.02 | 3.5 | 160 / 160 | [machine_8_9.md](sections/machine_8_9.md) |
-| 9 | ZIG-RAHT | R-WEAPON / L-WEAPON / RL-WEAPON | 1600 | 2.0 / 1.9 / 1.9 | 1.7 | 0.03 | 2.2 | 160 / 160 | [machine_8_9.md](sections/machine_8_9.md) |
+| 9 | ZIG-RAHT (Z-GRADT, the final boss, per the user) | R-WEAPON / L-WEAPON / RL-WEAPON | 1600 | 2.0 / 1.9 / 1.9 | 1.7 | 0.03 | 2.2 | 160 / 160 | [machine_8_9.md](sections/machine_8_9.md) |
 
 Health for id 8 is changed by robot_init 0x282F0 when 0x503AC0 is set (notes "Robot object fields", +0x1D0 row, and
 docs/sections/machine_8_9.md). The per-machine weapon routines, projectile kinds and slot ranges differ per
@@ -571,3 +573,4 @@ reproducibility.
   machine_8_9.md written and checked (8-11 corrections per section, 3 names rejected). Ids 8/9 are now tied to
   JAGUARANDI / ZIG-RAHT by the block +0x6BC name strings. The all-machines table was added above. 72 function names
   were merged, giving 217 named.
+- 2026-12-02: the user confirmed Z-GRADT is the final boss. Added to the id 9 entries above.

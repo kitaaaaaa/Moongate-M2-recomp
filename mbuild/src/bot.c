@@ -223,11 +223,16 @@ static struct { const char *n; float v; } G[] = {
     { "c_steer", 1 }, { "c_tol", 512 }, { "c_steer_t", 60 },
     /* c_lead > 0.5: aim at obj+0x84 moved on by its rate over the last 4 frames x (20 frames press -> spawn, runs
      * rls1-3, + distance / 13, kind 73 speed) */
-    { "c_lead", 0 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
+    { "c_lead", 0 },
+    /* Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, and
+     * jump only as a last resort): locked, no line of sight, on the ground: a guard attack (levers inward + the ready
+     * shot with the highest guard weight) or a side dash toward the detour side; the jump shot only after cov_n of
+     * these tries without the line of sight coming back, or when neither is possible. */
+    { "cover", 1 }, { "cov_n", 4 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
@@ -348,6 +353,7 @@ void bot_inputs(void)
     static int on = -1;
     static FILE *log;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
+    static int covtry;
     static int csteer, jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
     static const char *qtest;
     static float jy0;
@@ -486,7 +492,7 @@ void bot_inputs(void)
     int oact = rs(O + 0x172), odown = !v2 && (oact == 19 || oact == 20 || oact == 21 || oact == 26);
     float dist = rf(P + 0x7C);
     int los = v2 ? 1 : line_of_sight(G[G_LOSH].v);
-    if (los) detour = 0;
+    if (los) { detour = 0; covtry = 0; }
     int aimed = (v2 ? ad <= 0x800 : lock) && !odown && los;
     int turn = 0;
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
@@ -521,6 +527,14 @@ void bot_inputs(void)
     /* line of sight from the jump shot's spawn height above the robot's floor to the opponent's shot height */
     int los_air = !v2 && los_line(rf(P + 0x154) + apex, rf(O + 0xC) + G[G_LOSH].v);
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
+    int gpick = -1, cover_try = 0;   /* cover: the ready guard attack with the highest weight, and whether to try it / a dash */
+    if (!v2 && G[G_COVER].v > 0.5f && lock && !odown && !los && (act == 0 || act == 16) && covtry < G[G_COVN].v) {
+        int grdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready };
+        float gb = 0.1f;
+        for (int o = 3; o < 6; o++) if (grdy[o - 3] && wweight(o, mid) > gb) { gb = wweight(o, mid); gpick = o; }
+        if (!detour) detour = detour_side(G[G_LOSH].v);
+        cover_try = gpick >= 0 || (detour && bok(MV_DODGE));
+    }
     /* bomb: a live shell of my own, and whether the opponent is no farther than the flat landing distance + the shell's
      * full radius 73 (0x2BE7490): Temjin kind 1 lands at age 30 moving 3.0 per frame (weapons.md, weaponsW2) = 90, Apharmd
      * 0x8B at age 35 moving 4.5 = 157.5 (machine_6.md, sl1) */
@@ -561,14 +575,25 @@ void bot_inputs(void)
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
             bore[MV_FDASH] += 1;
+        } else if (cover_try) {   /* behind cover: guard attack, else dash around (see "cover" gene) */
+            if (gpick >= 0 && !shotlock && shot == 1) {
+                if (gpick == 3) fire = 3; else if (gpick == 4) firel = 3; else firec = 3;
+                guard = 4; shotlock = (int)G[G_SHOTLOCK].v; covtry++;
+            } else if (detour && bok(MV_DODGE)) {
+                st = DASH; t = 0; side = detour; covtry++; bore[MV_DODGE] += 1;
+            } else if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }   /* guard shot still locked out: walk the detour */
+            else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
         } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && bok(MV_JUMP) && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
                    ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
             bore[MV_JUMP] += 1;
-        } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16) && bok(MV_JUMP)) {   /* off target: jump to turn onto it */
+        } else if (ad > G[G_JUMPAD].v && ground && bok(MV_JUMP)) {   /* off target: jump to turn onto it (user: allowed while
+            * walking; outward levers start the jump in action 0 and 15-17, 0x381E4, moves.md) */
             st = JUMP; t = 0; bore[MV_JUMP] += 1;
-        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (act == 0 || act == 15 || act == 16 || act == 17)) {
-            /* unlocked: stick-turn toward the spring aim until |d| <= 0x1FF sets the lock (standing P, no turbo) */
+        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && ad <= G[G_JUMPAD].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
+            /* unlocked: stick-turn toward the spring aim until |d| <= 0x1FF sets the lock (standing P, no turbo). Small
+             * turns only (user: jump cancel for big turns, stick turn for small); above jump_ad the jump turn above
+             * (run jt1: stick turns of 6162-10815 took 30-110 frames, jump turns 10-12) */
             float pm = ad <= 0x17FF ? PM_WIN : PM_OUT;
             turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), pm);
             if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
@@ -611,7 +636,7 @@ void bot_inputs(void)
             strafing = !(!v2 && !odown && (dist > G[G_FAR].v || !los));   /* no line of sight: walk in */
             if (csteer) {   /* Raiden's laser: stand and stick-turn onto obj+0x84, then press C */
                 if (--csteer == 0) shotlock = (int)G[G_SHOTLOCK].v;   /* gave up: other weapons get a turn */
-                if (!aimed || odown || !cready) csteer = 0;
+                if (!aimed || odown || !cready || ad > G[G_JUMPAD].v) csteer = 0;   /* big turn: left to the jump turn */
                 else if (cad <= G[G_CTOL].v) {
                     if (shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel && !firec) {
                         firec = 3; csteer = 0; shotlock = (int)G[G_SHOTLOCK].v;

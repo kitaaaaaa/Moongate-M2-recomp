@@ -875,6 +875,21 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   lead (c_lead 1: obj+0x84 + its 4-frame rate x (20 + distance / 13)), runs rll1-3: 12 of 46 hit, score 8893 with a
   wider spread between the runs (312-4910); not established, so off. Log line: + yaw, lz (live kind 73-78 slots),
   lzh (those with flag bit 10; the floor end sets it too, so it does not mean a hit).
+- Turn choice (user: the bot jump-cancelled small turns and stick-turned big ones; it should be the other way
+  around). Run jt1 (Temjin, old build): jump turns started just over jump_ad (4111-4187 most often) and reached the
+  lock in 10-12 frames at any angle (up to 16168); stick turns ran up to |d| 11067 (245 of 442 stick frames above
+  4096), because the stick branch also took actions 15/17 where the jump branch did not; stick turns of 6162-10815
+  took 30-110 frames. The stick-turn model (aim_block.md, per machine parameters) gives 25-32 frames for 4096.
+  Now: stick turn only for 0x1FF < |d| <= jump_ad; Raiden's laser steering (c_steer) is dropped above jump_ad; the
+  jump turn starts in actions 0 and 15-17 (user: jump cancels are allowed when walking; outward levers start the jump
+  in 0, 15-17, 0x381E4, moves.md). Runs jt7 (Temjin) / jt8 (Raiden): no stick turn above 4096 (max 3972 / 2967).
+- Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, jump only
+  as a last resort). Locked, no line of sight, action 0/16: the ready guard attack with the highest guard weight
+  (levers inward + shot, action 14), else a side dash toward detour_side, else walk the detour while the shot lock
+  runs; the jump shot only after cov_n (4) such tries without the line of sight returning, or when neither is
+  possible. Genes cover, cov_n. From cover, Temjin jt1 → jt7: jump shots 8 → 1, guard attacks 0 → 15, dashes 3 → 6;
+  Raiden jt4 → jt8: jump shots 1 → 0, guard attacks 0 → 4, dashes 0 → 1 (single runs). Which guard shots clear a
+  wall is not established (Temjin's guard L flies in an arc: vy +2.06, −0.08 per frame, special_shots.md).
 
 ## Playing the game (window build, added 2026-12-02)
 

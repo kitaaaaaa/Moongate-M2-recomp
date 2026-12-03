@@ -89,7 +89,10 @@ centred or an impossible combination (3, 7, 11-15).
 - Names: 0xD4D70 prints `0xD4AA0 + id*15` for id 0x503A98 (0xD5180-0xD5198): 0 VR.TEMJIN, 1 VR.VIPER2,
   2 VR.BELGDOR, 3 VR.RAIDEN, 4 VR.DORKAS, 5 VR.FEI-YEN, 6 VR.APHARMD, 7 VR.BAL-BAS-BOW. Ids 8 and 9: the tables at
   0x18170 (pointers) and 0x192A0 (16-byte names, no code reference found) continue with JAGUARANDI and Z-GRADT in
-  the same order; not tied to code yet (**unknown** whether 8 = Jaguarandi, 9 = Z-Gradt).
+  the same order. **Tied by code (docs/sections/machine_8_9.md):** every parameter block holds the machine's
+  name at block + 0x6BC, read through 0x19270[id] by 15 sites in the ranking/record code (0xE47B0 etc.). Id 8 =
+  JAGUARANDI and id 9 = "ZIG-RAHT" (that spelling is in the block; the 0x18160/0x192A0 tables spell it Z-GRADT).
+  Which spelling appears on screen was not viewed.
 
 ## Robot objects
 
@@ -497,6 +500,34 @@ is 48 frames here, and the idle fight ended on time (the player still had 439 he
 Nodes" and "Network Check Success". It reads 0x1A10001.., 0x1A14000.. (link board) and 0x5770B0..0x5770D8. Not yet
 decoded beyond this. Each frame the player handler 0x27970 copies the robot state to the link block at 0x503318.
 
+## All machines (parameter blocks 0x19270[id]; measured detail in docs/sections/machine_*.md)
+
+Values are read from the ROM parameter blocks; offsets are explained in "Machine parameters" above. For ids 1-7 a
+machine agent selected the machine, measured walk, walk start, jump, dash, turn and the three shots in two runs
+that had to agree, and compared each value with its parameter. A separate checker re-ran them (claims re-checked /
+corrected: id1 140/5, id2 96/11, id3 108/10, id4 72/9, id5 112/9, id6 62/10, id7 64/8, ids 8-9 64/10). In every
+section the measured speed scalar obj+0x1C4 for walk, walk start and dash equals its parameter. The
+per-frame displacement is that scalar times the stick command, and it drops below distance 70 (0x366B0). Ids 8/9 cannot be selected (cursor 0..7, select.md) and
+were read from code only. The weapon names are the three 16-byte strings before the name (Fei-Yen's third begins with
+byte 0x5D, shown as "]").
+
+| id | name (+0x6BC) | weapons (+0x68C / +0x69C / +0x6AC) | health +0x44C | walk fwd/back/side | jump vy +0x614 | gravity +0x62C | dash fwd +0x570 | dash heat per dash / max | detail |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | TEMJIN | BEAM RIFLE / BOMB / SWORD | 1000 | 2.9 / 1.7 / 1.78 | 1.8 | 0.03 | 3.2 | 30 / 120 | this file |
+| 1 | VIPER2 | VULCAN / 7W MISSILE / HOMING | 520 | 2.3 / 2.5 / 2.6 | 2.05 | 0.03 | 3.0 | 60 / 120 | [machine_1.md](sections/machine_1.md) |
+| 2 | BELGDOR | GRENADE / NAPALM / MISSILE | 1000 | 2.45 / 1.85 / 2.75 | 1.6 | 0.03 | 2.7 | 60 / 120 | [machine_2.md](sections/machine_2.md) |
+| 3 | RAIDEN | BAZOOKA / G BOMB / LASER | 1400 | 2.4 / 1.5 / 2.1 | 1.6 | 0.03 | 2.8 | 60 / 120 | [machine_3.md](sections/machine_3.md) |
+| 4 | DORKAS | FIREBALL / HAMMER / PHALANX | 1300 | 2.8 / 1.7 / 2.15 | 1.24 | 0.02 | 2.75 | 40 / 120 | [machine_4.md](sections/machine_4.md) |
+| 5 | FEI-YEN | HAND BEAM / BOWGUN / \\] BEAM | 830 | 2.42 / 2.0 / 2.5 | 2.3 | 0.04 | 3.2 | 40 / 120 | [machine_5.md](sections/machine_5.md) |
+| 6 | APHARMD | SHOTGUN / BOMB / TONGFER | 1100 | 3.25 / 1.65 / 2.2 | 1.6 | 0.03 | 4.2 | 30 / 120 | [machine_6.md](sections/machine_6.md) |
+| 7 | BAL-BAS-BOW | RING LASER / F MINE / HAND BIT | 600 | 1.4 / 1.75 / 1.7 | 2.7 | 0.06 | 2.3 | 120 / 120 | [machine_7.md](sections/machine_7.md) |
+| 8 | JAGUARANDI | R-WEAPON / L-WEAPON / RL-WEAPON | 3000 | 2.8 / 0.7 / 1.9 | 1.24 | 0.02 | 3.5 | 160 / 160 | [machine_8_9.md](sections/machine_8_9.md) |
+| 9 | ZIG-RAHT | R-WEAPON / L-WEAPON / RL-WEAPON | 1600 | 2.0 / 1.9 / 1.9 | 1.7 | 0.03 | 2.2 | 160 / 160 | [machine_8_9.md](sections/machine_8_9.md) |
+
+Health for id 8 is changed by robot_init 0x282F0 when 0x503AC0 is set (notes "Robot object fields", +0x1D0 row, and
+docs/sections/machine_8_9.md). The per-machine weapon routines, projectile kinds and slot ranges differ per
+machine; each machine section lists them.
+
 ## Systems documented in separate sections (docs/sections/)
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
@@ -532,3 +563,11 @@ reproducibility.
   existing ones replaced by the verified names (docs/names.tsv now has 145; docs/functions.md has 145 of 2,222 named).
 - 2026-12-02: reproducibility tested (runs det1-7, det11-14, solo1-4). Single-board runs are deterministic. Linked
   two-board runs sometimes diverge, so the note under "Measurement build hooks" was corrected.
+- 2026-12-02: the user chose to keep two-board runs. Workflow wf_4edd3565-93f started to measure the other robots:
+  ids 1-7 as the player (selected with the select recipe in docs/sections/select.md), and ids 8/9 from code only
+  because they cannot be selected. Each measured value must agree in two separate runs. One independent checker
+  per machine. Output goes to docs/sections/machine_<id>.md and machine_8_9.md.
+- 2026-12-02: workflow wf_4edd3565-93f finished (16 agents, none failed). docs/sections/machine_1..7.md and
+  machine_8_9.md written and checked (8-11 corrections per section, 3 names rejected). Ids 8/9 are now tied to
+  JAGUARANDI / ZIG-RAHT by the block +0x6BC name strings. The all-machines table was added above. 72 function names
+  were merged, giving 217 named.

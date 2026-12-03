@@ -753,6 +753,21 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   each generation of evolve.py plays all 64 robot pairs (mirror matches included), 8 games (16 emulators) at a time.
   Board 0 of game (m0, m1) gets bot (m0 + m1) % 8, board 1 bot (m1 + 3·m0 + 1) % 8, through a random relabelling, so
   each bot plays 16 games: every robot once per board, against every opponent robot once per board.
+- Jump shot (user: jump sometimes to fire over the top of cover at an enemy behind it; risky, but it can also avoid
+  being hit). A shot pressed while rising (23) is fired at the apex (special_shots.md). Runs jh0-jh7 (M2_BOTJTEST=1:
+  the bot only jumps and presses R 20 frames later, every 120 grounded frames; M2_BOTMACH = id; M2_WW on obj+0xC and
+  the projectile slots): apex above the take-off floor (all at floor 0) id 0-7 = 53.10 / 69.02 / 41.87 / 41.87 /
+  37.82 / 64.98 / 41.87 / 59.40; first jump R shot spawned at 62.27 / 75.71 / 47.82 / 47.14 / 39.72 / 76.35 / 50.84 /
+  74.12 (spawn writers: 0x9EF00 for ids 0, 2, 3, 5, 6; 0xA3A78 id 1, 0xAD6DC id 4, 0xB7518 id 7). Take-offs from
+  other floor heights were not measured. New state JSHOT: when locked, not down, no line of sight from the ground but
+  one from that spawn height above the robot's floor (obj+0x154) to the opponent's shot height (los_h), the bot jumps
+  (outward 3 frames) and presses the ready weapon with the highest weight while rising, at least 20 frames after the
+  jump (as in spcjRa); no cancel. Genes jshot (switch), jcd 120 (frames between such jumps) and jdodge 0.3 (share of
+  dodges made as a jump instead of a side dash, a fixed-seed generator keeps runs repeatable). Run jp1 (16000
+  frames, against the CPU): 13 jumps (12 over cover, 1 dodge), damage dealt 1286 and taken 1206 during them (each
+  jump about 209 frames); stages 1-4 won by KO, a round lost at f12021, then won at f14615. Totals dealt 4733, taken
+  2478, score 8337 (los1 without jumps: 5323 / 2608, no round lost, score 9119): jumping costs about as much as it
+  deals here, as the user said it is risky.
 
 ## Playing the game (window build, added 2026-12-02)
 

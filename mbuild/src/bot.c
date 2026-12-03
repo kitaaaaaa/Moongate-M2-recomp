@@ -63,10 +63,10 @@ static float floor_h(float x, float z)
 /* Line of sight (user: the lock reticle does not mean the enemy can be hit; walls block the shots): projectiles end
  * when the floor ahead is above them (0x6FA10, weapons.md), so the line from shot height here to shot height at the
  * opponent is sampled every 2 units (one map cell) against floor_h. */
-static int line_of_sight(float h)
+static int los_line(float y0, float y1)   /* from the robot at height y0 to the opponent at height y1 */
 {
-    float x0 = rf(P + 0x8), y0 = rf(P + 0xC) + h, z0 = rf(P + 0x10);
-    float x1 = rf(O + 0x8), y1 = rf(O + 0xC) + h, z1 = rf(O + 0x10);
+    float x0 = rf(P + 0x8), z0 = rf(P + 0x10);
+    float x1 = rf(O + 0x8), z1 = rf(O + 0x10);
     float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz);
     int n = (int)(len / 2.0f);
     for (int i = 1; i < n; i++) {
@@ -75,9 +75,16 @@ static int line_of_sight(float h)
     }
     return 1;
 }
+static int line_of_sight(float h) { return los_line(rf(P + 0xC) + h, rf(O + 0xC) + h); }
+/* Jump shot (user: jump to fire over cover at an enemy behind it; risky, but it can also avoid shots). A shot pressed
+ * while rising (action 23) is fired at the apex (special_shots.md). JSHOTY[machine id] = height above the take-off
+ * floor at which the first R jump shot spawned (runs jh0-jh7, M2_BOTJTEST, all taken off at floor height 0; apex
+ * heights 53.10 / 69.02 / 41.87 / 41.87 / 37.82 / 64.98 / 41.87 / 59.40). The shots then fly toward the opponent
+ * (spcjRa: kind 11 from 62.27 down to it). Take-offs from other floor heights were not measured. */
+static const float JSHOTY[8] = { 62.27f, 75.71f, 47.82f, 47.14f, 39.72f, 76.35f, 50.84f, 74.12f };
 
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
-enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL };
+enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT };
 
 /* Genes: every bot tuning value (none of them comes from the game). Defaults = the hand-set v3 values; M2_BOTP=<file>
  * of "name value" lines overrides them (tools/evolve.py breeds these files, as Quake 3 interbreeds its bots' fuzzy
@@ -113,9 +120,13 @@ static struct { const char *n; float v; } G[] = {
     { "cq_guard", 1 }, { "cq_hold", 20 },
     { "fdash", 1 }, { "fd_min", 60 }, { "fd_max", 250 }, { "fd_cd", 120 },  /* guard attacks only from a sideways walk and closer than this */
     { "w_r", 0.8f }, { "w_l", 0.55f }, { "w_c", 0.1f }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
+    /* Jump shot: jshot > 0.5 jumps when the opponent is locked but behind cover and the line from the apex is clear;
+     * jdodge = share of dodges done as a jump instead of a side dash; jcd = frames between jump shots. */
+    { "jshot", 1 }, { "jdodge", 0.3f }, { "jcd", 120 },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
-       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
+       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
+       G_JSHOT, G_JDODGE, G_JCD, G_N };
 #define HIT_R (G[G_HITR].v)
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
@@ -234,10 +245,14 @@ void bot_inputs(void)
     static int on = -1;
     static FILE *log;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
+    static int jcd, jfired, jy0ok, jtest, jtt;
+    static float jy0;
+    static uint32_t rng = 12345;
     static float aim, aimv;
     static int mach = -1, pid = -1;
     if (on < 0) {
-        v2 = getenv("M2_BOTV2") != NULL;   /* M2_BOTV2=1: the v2 rules (no lock / block / stick turn) for comparison */
+        v2 = getenv("M2_BOTV2") != NULL;
+        jtest = getenv("M2_BOTJTEST") != NULL;   /* measuring aid: only jump + R shot every 120 grounded frames */   /* M2_BOTV2=1: the v2 rules (no lock / block / stick turn) for comparison */
         const char *e = getenv("M2_BOT");
         on = e && *e == '1';
         const char *l = getenv("M2_BOTLOG");
@@ -328,13 +343,22 @@ void bot_inputs(void)
     if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */
     if (firel) { firel--; l |= LV_SHOT; }
     if (fdcd) fdcd--;
+    if (jcd) jcd--;
+    rng = rng * 1103515245u + 12345u;
+    float rnd = (float)((rng >> 8) & 0xFFFF) / 65536.0f;   /* fixed-seed generator: runs stay repeatable */
+    int mid = myid & 7;
+    float apex = JSHOTY[mid];
+    /* line of sight from the jump shot's spawn height above the robot's floor to the opponent's shot height */
+    int los_air = !v2 && los_line(rf(P + 0x154) + apex, rf(O + 0xC) + G[G_LOSH].v);
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
 
     int close = (rb(P + 0x1DD) | rb(P + 0x1DE)) & 2;   /* close-range bit1 of R or L (Temjin ranges 55 / 15; C 100 left out, weapons.md) */
     cqt = act == 11 ? cqt + 1 : 0;
     switch (st) {
     case IDLE:
-        if (!v2 && G[G_CQ].v > 0.5f && close && !odown && (ground || act == 11)) {
+        if (jtest) {
+            if ((act == 0 || act == 16) && ++jtt > 120) { st = JSHOT; t = 0; jtt = 0; jfired = 0; }
+        } else if (!v2 && G[G_CQ].v > 0.5f && close && !odown && (ground || act == 11)) {
             l |= LV_RIGHT; r |= LV_LEFT;   /* guard: levers inward */
             if (act == 11 && cqt > G[G_CQHOLD].v && !shotlock) {   /* counter from the guard: R or L with its close bit */
                 if (rb(P + 0x1DE) & 2) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
@@ -343,10 +367,14 @@ void bot_inputs(void)
         } else if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
         } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
-            st = DASH; t = 0; side = dside;
+            if (!v2 && (act == 0 || act == 16) && rnd < G[G_JDODGE].v) { st = JSHOT; t = 0; jfired = 0; }
+            else { st = DASH; t = 0; side = dside; }
         } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
+        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
+                   ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
+            st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
         } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16)) {   /* off target: jump to turn onto it */
             st = JUMP; t = 0;
         } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (act == 0 || act == 15 || act == 16 || act == 17)) {
@@ -396,6 +424,21 @@ void bot_inputs(void)
         if (side && t > 3 && act == 31 && phase > 0 && safe > G[G_DSAFE].v && t > G[G_DT].v) { st = DASHCANCEL; t = 0; }
         else if (t > 3 && act != 31 && act != 34) st = IDLE;
         break;
+    case JSHOT:   /* outward 3 frames (jump), then while rising (23) a shot press, fired at the apex; no cancel */
+        if (t <= 3) { l |= LV_LEFT; r |= LV_RIGHT; }
+        if (t == 1) { jy0 = rf(P + 0xC); jy0ok = 1; }
+        if (act == 23 && t >= 20 && !jfired) {   /* press 20 frames after the jump, as in spcjRa (f2450 -> f2470) */
+            int rdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready }, pick = -1;
+            float best = 0.1f;
+            if (jtest) pick = 0;
+            else if (lock && !odown && los_air)
+                for (int o = 0; o < 3; o++) if (rdy[o] && G[G_WR + o].v > best) { best = G[G_WR + o].v; pick = o; }
+            if (pick == 0) fire = 3; else if (pick == 1) firel = 3; else if (pick == 2) firec = 3;
+            if (pick >= 0) { jfired = 1; shotlock = (int)G[G_SHOTLOCK].v; }
+        }
+        if (t > 30 && (act == 0 || act == 15 || act == 16 || act == 17)) st = IDLE;
+        if (t > 300) st = IDLE;
+        break;
     case DASHCANCEL:   /* opposite direction + turbo -> action 32 */
         if (t <= 3) { uint8_t d = (side > 0 ? LV_LEFT : LV_RIGHT) | LV_TURBO; l |= d; r |= d; }
         else if (act != 31 && act != 32) st = IDLE;
@@ -406,8 +449,8 @@ void bot_inputs(void)
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
-                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los);
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f);
 }

@@ -35,4 +35,7 @@ for f in src/video/m2video.c src/video/glload.c src/platform/input_win.c src/mai
 done
 INCLUDE= "$CC" -g -o work/von.exe $(ls work/obj/*.o | grep -v -e '/main[.]o') -lopengl32 -lgdi32 -luser32 -lwinmm $SDL/lib/x64/SDL3.lib -Wl,/subsystem:windows -Wl,/entry:mainCRTStartup
 
-echo built von/work/von_boot.exe von/work/von.exe
+# the sound board alone (song recording, docs/notes.md "Music")
+INCLUDE= "$CC" -O1 -g -std=c11 -D_CRT_SECURE_NO_WARNINGS -I$SDL/include -Isrc -o work/songdump.exe src/songdump.c work/obj/sndboard.o work/obj/scsp.o work/obj/m68k_rt.o work/obj/snd_*.o $SDL/lib/x64/SDL3.lib -lwinmm
+
+echo built von/work/von_boot.exe von/work/von.exe von/work/songdump.exe

@@ -537,7 +537,7 @@ machine; each machine section lists them.
 accesses only for 0x11400000-0x1140FFFF (`m2_mmio_burst` in model2.c), so all four words went to one address and the
 partner block never arrived (docs/sections/link.md, runs linkvs1/linkvs2). MAME maps the link RAM
 0x01a00000-0x01a03fff, mirror 0x10000, with the BURST flag (J:/Motoraid/ref/mame/model2.cpp map, line 1069). The
-fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c and lbuild/src/board/model2.c).
+fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c).
 
 **How to run it.**
 1. Backups: `python tools/mkbackup.py <backup.bin> <out> 1` (MASTER) and `... 0` (SLAVE). This sets 0x1D00028,
@@ -559,16 +559,35 @@ fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c and lbuild/src
   30.36 (f3850) → 58.5 (f3900). The slave's robot 1 z (0x5040E0) went −60.0 → −4.58 → 51.6 → 56.5 (f3950). The
   slave's robot 1 follows the master's robot 0 a few frames behind. The same holds the other way: master robot 1 z
   70.0 at f3950 = slave robot 0 z 70.0.
-- **Not always reproducible.** In run vs5 (same scripts as vs4) the boards reached the select screen 1260 frames apart
-  (master state 8 at f2136, slave at f3398). Both kept robot 1 handler 0x28000 (CPU) and each fought the CPU. Cause
-  **unknown**. Of the four runs vs2-vs5, three entered versus (vs2 was stopped at state 9). No two linked-versus
-  runs have been compared value by value yet.
+- **Why vs5 did not enter versus (code 0x18B10, runs vs4/vs5, 2026-12-03).** Game state 0 (gs0_wait_start) reads
+  the partner's status word 0x5024F4. If it is not one of the idle values (0x10, 0x12-0x14, 0x50-0x52, 0x60-0x63,
+  0x70-0x71, 0x90-0x91, 0xA0-0xA1, 0xFE-0xFF by the tests at 0x18B4C-0x18BD4), the board goes to **state 1**, the
+  challenge screen: 0x503A7C = 1 (versus) preset at 0x18C24, timer 0x503A10 = 0x293. Otherwise the master starts 1P
+  play (state 3, status 0x23) and the slave does so only after 5 frames of waiting (0x504C98 > 4). With both
+  coins on the same frame, which board sees the other "playing" first depends on link timing: in vs4 the master took
+  state 1 (f1626, pc 0x18C40) and the slave state 3; in vs5 the reverse (slave state 1 at f1626). On the challenge
+  screen lever right (bit 6) sets 0x503A7C = 0 (state 1 code, link.md). vs5's slave script held the right lever
+  f1690-1735 for the select screen, so the slave declined versus and both boards fought the CPU. Not a build fault.
+- **Repeatable versus start.** Give the slave its coin later, so the master is already playing: board-1 script
+  `1900-1906:in0=fe;2000-2006:in0=ef` (no lever). Runs vs6, vs7, vs8, vs9: all four entered versus (robot 1 handler
+  0x27D40 on both boards). The slave's state sequence was identical in vs6 and vs7 (1 at f1926, 2 at f2060, ... 10 at
+  f3532). The master's frames shifted: it left the select screen at f2000 (vs6) / f1954 (vs7), at pc 0xCE754, because
+  0xCE1E0 also ends the select screen when the partner's status is 0x21 (0xCE728-0xCE734). The two processes are not
+  frame-locked, so the same slave event lands on different master frames.
+- **Versus stage pick.** Leaving the select screen with 0x503A7C != 0, the master sets 0x503A84 = table 0x19340[rng_next
+  & 7] (the table holds 0..7) and sends it with status 0x24 at block +0x008 (0xCE760-0xCE78C). Measured: vs8 2
+  (master f3196, slave copied it at f3264), vs9 7 (f3263 / f3264).
+- **Fight agreement.** Master both levers up f4300-4400: vs8 and vs9 gave the same robot-0 z (−60.0 at f4290, 58.50
+  at f4400) and the slave's robot 0 z 60.0. vs6 and vs7 started from other positions (z −50.0 / −100.0 at f4290;
+  cause **not established**) but moved the same distance, +100.32 by f4400, then −2.0 by f4450. In every run the
+  remote robot on each board followed the other board's robot 0 (e.g. vs6 master robot 1 z 60.0 / 62.0 at f4400 /
+  f4450 = slave robot 0).
 
 ## Playing the game (window build, added 2026-12-02)
 
 The user said JAGUARANDI and Z-GRADT are reached only by a human player, so values for ids 8 and 9 need a human to
 play.
-- lbuild/work/von.exe (window, OpenGL, sound) now reads Virtual-On's controls (lbuild/src/platform/input_win.c; the
+- mbuild/work/von.exe (window, OpenGL, sound) now reads Virtual-On's controls (mbuild/src/platform/input_win.c; the
   Gunblade gun mapping is replaced). The layout is MAME's `von` ports: IN1 left lever, IN2 right lever; bit0 shot,
   bit1 dash, bit4 down, bit5 up, bit6 right, bit7 left; IN0 from MAME's `model2` ports.
 - Keyboard: 5 coin, 1 start, F2 test, F1 service; **W A S D** left lever, **Q** left shot, **E** left turbo; **I J K
@@ -580,13 +599,12 @@ play.
 - Check (keys sent to the window, M2_WW=50249c-5024a0): pressed bits 0x50249C showed 0x1 (5), 0x10 (1), 0x4000 (D,
   IN1 bit 6), 0x400000 (L, IN2 bit 6), 0x100 (Q, IN1 bit 0), 0x20000 (O, IN2 bit 1). Each matched its key, nothing
   else changed. The upper byte read 0xFF throughout, before and after.
-- mbuild/src has the same three source changes (model2.c, main_win.c, input_win.c). mbuild/work was not rebuilt,
-  because the workflow agents are using its von_boot.exe.
+- These changes were first built in a copy, lbuild/ (not committed); mbuild/work was rebuilt with them on 2026-12-03.
 
 ## Music (sound board alone; measured 2026-12-03)
 
 **How a song is started.** Main board → sound board: `0xAE 0x10 nn` (sound_cmd 0x2B0F0 with code 0x10nn; notes
-"Sound commands"). Scan: the sound board alone (lbuild/work/songdump.exe, below) booted, sent 0xFF at 5 s and then
+"Sound commands"). Scan: the sound board alone (mbuild/work/songdump.exe, below) booted, sent 0xFF at 5 s and then
 `0xAE hh nn` at 6 s, for hh 0x10-0x13 and nn 0x00-0xFF, 20 s each (work/songs/scan/scan1.txt). For hh 0x10, nn 0x00-0x22 play music; 0x23-0xFE are
 silent. 0x10FF and the long sounds of hh 0x11 (0x07, 0x08, 0x2B, 0x2C, 0x54, 0x56, 0x59) never move the song pointer below, so they are
 not songs. hh 0x12 and 0x13 have no sound lasting 10 s.
@@ -738,3 +756,6 @@ reproducibility.
   linked window. src/songdump.c (sound board alone), with the RAM pointer and per-sample hook it needs in sndboard.c.
 - 2026-12-03: the last batch's 61 accepted function names merged (names.tsv, symbols.tsv, functions.md: 2,222
   functions, 278 named); the section index above now lists all sections.
+- 2026-12-03: mbuild rebuilt with all fixes (link burst, controls, --mute, songdump); a single-board run matched solo1
+  byte for byte (cycles 1064770007, work RAM at f1600 and f2449). tools/runvs.sh and rec_songs.sh now use mbuild.
+  Linked versus explained and made repeatable (runs vs6-vs9, "Linked versus").

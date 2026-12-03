@@ -734,6 +734,16 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   +200 per round won on time (counted wins 0x503AB0 = 3 minus KOs), −500 per round lost, plus dealt − taken/2. On
   older runs: cq1 4 KOs (speed bonus 1462); vb1's Viper2 side 2 wins, 1 of them a KO. Run 5 continues from its
   generation 4 with this score.
+- Line of sight (user: the reticle on the screen does not mean the enemy can be hit; the bots circled to keep the
+  lock and shot at barriers). The lock rule has no visibility test (aim_block.md). The bot now computes the floor
+  height as floor_height 0x70230 does (cell (int)(x + 512.0) >> 1, plane index byte from the copro data-ROM window
+  that floor_map_select chose, plane record at *(0x51BB24) + 20·index in the data ROM). Check, run fl1 (12000
+  frames, stages 1-4): the bot's value at the robot's position equalled the game's floor obj+0x154 in all 6757 fight
+  frames. Line of sight = the floor along the line from robot y + los_h to opponent y + los_h, every 2 units, never
+  above it (projectiles end when the floor ahead is above them, 0x6FA10); los_h = 11.5 (pbD3300: C at y 11.53 and R
+  at 11.99 over floor 0). Without it the bot does not shoot (plain, guard, dash, forward-dash) and walks in instead
+  of strafing. Run los1 (16000 frames, against the CPU): stages 1-5 won, all by KO, no round lost (f3282, f5776,
+  f8157, f10711, f13681), stage 6 from f14128; dealt 5323, taken 2608; 740 frames locked without line of sight.
 
 ## Playing the game (window build, added 2026-12-02)
 

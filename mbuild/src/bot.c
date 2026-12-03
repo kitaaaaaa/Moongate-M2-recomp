@@ -34,6 +34,47 @@
 static float rf(uint32_t a) { float v; memcpy(&v, m2.workram + (a - 0x500000), 4); return v; }
 static int16_t rs(uint32_t a) { int16_t v; memcpy(&v, m2.workram + (a - 0x500000), 2); return v; }
 static uint8_t rb(uint32_t a) { return m2.workram[a - 0x500000]; }
+static uint32_t rw32(uint32_t a) { uint32_t v; memcpy(&v, m2.workram + (a - 0x500000), 4); return v; }
+
+/* Stage floor height, as floor_height 0x70230 computes it (docs/sections/geom.md): cell cx = (int)(x + 512.0) >> 1,
+ * cz likewise (outside 0..511: 99999.0); plane index byte (cz << 9) + cx of the copro data-ROM window (cmd 0x41) that
+ * floor_map_select 0x70538 chose (entry +0x14 of table 0x6F790, cmd 0x40: window = data ROM word (n << 16)); plane
+ * record R = *(0x51BB24) + 20 * index (data ROM at 0x2000000); y = -(R4 x + R12 z + R16) / R8. */
+static float floor_h(float x, float z)
+{
+    int cx = (int)(x + 512.0f) >> 1, cz = (int)(z + 512.0f) >> 1;
+    if ((cx & ~511) || (cz & ~511)) return 99999.0f;
+    uint32_t tab = rw32(0x51BB24), n = 0xFFFFFFFF;
+    for (int e = 0; e < 12; e++) {
+        uint32_t v;
+        memcpy(&v, m2.prog + 0x6F790 + 24 * e, 4);
+        if (v == tab) { memcpy(&n, m2.prog + 0x6F790 + 24 * e + 0x14, 4); break; }
+    }
+    if (n > 0x7F || tab < 0x2000000 || tab >= 0x4000000) return -99999.0f;   /* map not known: no obstacle */
+    uint32_t a = ((uint32_t)cz << 9) + (uint32_t)cx;
+    uint32_t word = m2.copro_data[(n << 16) + (a >> 2)];
+    uint32_t idx = (word >> (8 * (a & 3))) & 0xFF;
+    const uint8_t *R = m2.data + (tab - 0x2000000) + 20 * idx;
+    float r4, r8, r12, r16;
+    memcpy(&r4, R + 4, 4); memcpy(&r8, R + 8, 4); memcpy(&r12, R + 12, 4); memcpy(&r16, R + 16, 4);
+    if (r8 == 0) return 99999.0f;
+    return -(r4 * x + r12 * z + r16) / r8;
+}
+/* Line of sight (user: the lock reticle does not mean the enemy can be hit; walls block the shots): projectiles end
+ * when the floor ahead is above them (0x6FA10, weapons.md), so the line from shot height here to shot height at the
+ * opponent is sampled every 2 units (one map cell) against floor_h. */
+static int line_of_sight(float h)
+{
+    float x0 = rf(P + 0x8), y0 = rf(P + 0xC) + h, z0 = rf(P + 0x10);
+    float x1 = rf(O + 0x8), y1 = rf(O + 0xC) + h, z1 = rf(O + 0x10);
+    float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz);
+    int n = (int)(len / 2.0f);
+    for (int i = 1; i < n; i++) {
+        float f = (float)i / n;
+        if (floor_h(x0 + dx * f, z0 + dz * f) > y0 + (y1 - y0) * f) return 0;
+    }
+    return 1;
+}
 
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
 enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL };
@@ -68,12 +109,13 @@ static struct { const char *n; float v; } G[] = {
      * turbo (in1 = in2 = 0xDD, run dsfwd) and the R shot in the dash (Temjin kind 8 x2, 100-260 each, weapons.md). */
     /* Close quarters (user: within close range hold the guard): levers inward -> action 11 (moves.md); the guard holds
      * while inward and any close bit1 is set (special_shots.md); R / L from it give the close attacks 12 / 13. */
+    { "los_h", 11.5f },     /* shot height above the robot for the line-of-sight test (run pbD3300: C y 11.53, R 11.99) */
     { "cq_guard", 1 }, { "cq_hold", 20 },
     { "fdash", 1 }, { "fd_min", 60 }, { "fd_max", 250 }, { "fd_cd", 120 },  /* guard attacks only from a sideways walk and closer than this */
     { "w_r", 0.8f }, { "w_l", 0.55f }, { "w_c", 0.1f }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
-       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
+       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
 #define HIT_R (G[G_HITR].v)
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
@@ -265,7 +307,8 @@ void bot_inputs(void)
      * No shooting at it, and keep away from it. */
     int oact = rs(O + 0x172), odown = !v2 && (oact == 19 || oact == 20 || oact == 21 || oact == 26);
     float dist = rf(P + 0x7C);
-    int aimed = (v2 ? ad <= 0x800 : lock) && !odown;
+    int los = v2 ? 1 : line_of_sight(G[G_LOSH].v);
+    int aimed = (v2 ? ad <= 0x800 : lock) && !odown && los;
     int turn = 0;
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
     t++;
@@ -291,7 +334,7 @@ void bot_inputs(void)
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
         } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
             st = DASH; t = 0; side = dside;
-        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && lock && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
+        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
         } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16)) {   /* off target: jump to turn onto it */
@@ -319,7 +362,7 @@ void bot_inputs(void)
                 }
             }
             if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
-            strafing = !(!v2 && !odown && dist > G[G_FAR].v);
+            strafing = !(!v2 && !odown && (dist > G[G_FAR].v || !los));   /* no line of sight: walk in */
             if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
             else if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
         }
@@ -353,7 +396,8 @@ void bot_inputs(void)
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
-                     m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist);
+                     m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los);
 }

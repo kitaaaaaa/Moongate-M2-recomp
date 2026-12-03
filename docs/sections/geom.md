@@ -179,7 +179,8 @@ equal the f2699 writes).
 - **0x70538 (g0 = n)**: entry n of the 24-byte table 0x6F790: +0x14 → cmd 0x40 (0x70560/0x70578), +0 →
   0x51BB24, +4 → 0x51BB28, +0xC → 0x51BB20. Measured: 0x40 arg 5 at f935, arg 8 at f2276 (table: n = 3 → 5,
   n = 7 → 8). What n selects is **unknown** here.
-- **0x70230 floor_height(x, z)**: cx = (int)(x + 4.0) >> 1, cz = (int)(z + 4.0) >> 1; if either is outside 0..511
+- **0x70230 floor_height(x, z)**: cx = (int)(x + 512.0) >> 1, cz = (int)(z + 512.0) >> 1 (the constant is the double
+  0x40800000_00000000 = 512.0 added with addrl at 0x70244; corrected 2026-12-03, was "4.0"); if either is outside 0..511
   returns 99999.0 (0x47C34F80); else 0x41 with (cz << 9) + cx → byte p; record R = *(0x51BB24) + 20·p; returns cmd
   0x35 (R+4, x, R+0xC, z, R+0x10, −R+8) = −(R4·x + R12·z + R16)/R8 (0x7028C-0x70314). So each 2×2 cell has a plane
   index byte in the copro data ROM, and the plane equation R4·x + R8·y + R12·z + R16 = 0 is solved for y.

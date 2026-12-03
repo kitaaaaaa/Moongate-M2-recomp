@@ -810,6 +810,14 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   cx6 (16000 frames, c_air off): Temjin 6748 / Apharmd 2741 against 7898 / 4639 without; in reach 4035 / 8124 frames.
   L is the weakest weapon per second for both (8.4 / 12.5, table above), so throwing it first costs R / C shots. The
   bomb gene is now 0 by default (L is still thrown when the normal weapon pick chooses it); evolution may switch it on.
+- Walls (user: the bots kept trying to close in on each other from both sides of thin walls and looped instead of
+  going around). The close-quarters guard now needs a line of sight (close range alone went through walls). With no
+  line of sight the bot tries points 20, 40 .. 200 to its right and left (right = (uz, -ux) for the direction to the
+  opponent), nearest first; a point counts when the floor along the way stays below the robot's floor + los_h and it
+  has a line of sight to the opponent; the bot walks sideways to that side and keeps it until the line of sight
+  returns; with no such point it walks in as before (detour_side). Versus runs, 12000 frames, previous build (dto) /
+  this one (dtn), frames without line of sight and the longest such streak, board 0: Temjin-Apharmd 2053 / 444,
+  413 / 106; Belgdor mirror 4087 / 1682, 2642 / 192; Dorkas-Viper2 2518 / 849, 198 / 80.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

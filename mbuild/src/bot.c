@@ -63,10 +63,8 @@ static float floor_h(float x, float z)
 /* Line of sight (user: the lock reticle does not mean the enemy can be hit; walls block the shots): projectiles end
  * when the floor ahead is above them (0x6FA10, weapons.md), so the line from shot height here to shot height at the
  * opponent is sampled every 2 units (one map cell) against floor_h. */
-static int los_line(float y0, float y1)   /* from the robot at height y0 to the opponent at height y1 */
+static int los_pts(float x0, float z0, float y0, float x1, float z1, float y1)   /* floor never above the line */
 {
-    float x0 = rf(P + 0x8), z0 = rf(P + 0x10);
-    float x1 = rf(O + 0x8), z1 = rf(O + 0x10);
     float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz);
     int n = (int)(len / 2.0f);
     for (int i = 1; i < n; i++) {
@@ -74,6 +72,30 @@ static int los_line(float y0, float y1)   /* from the robot at height y0 to the 
         if (floor_h(x0 + dx * f, z0 + dz * f) > y0 + (y1 - y0) * f) return 0;
     }
     return 1;
+}
+static int los_line(float y0, float y1)   /* from the robot at height y0 to the opponent at height y1 */
+{
+    return los_pts(rf(P + 0x8), rf(P + 0x10), y0, rf(O + 0x8), rf(O + 0x10), y1);
+}
+/* Detour (user: the bots tried to close in on each other from both sides of thin walls and never went around): with
+ * no line of sight, the points 20, 40 .. 200 to the robot's right and left (right = (uz, -ux) for the direction u to
+ * the opponent: yaw 0 faces +z with the right at +x) are tried, nearest first; a point counts when the way there is
+ * clear at shot height h (floor along it never above the robot's floor + h) and it has a line of sight from h above
+ * its floor to the opponent. Returns +1 right, -1 left, 0 none. */
+static int detour_side(float h)
+{
+    float x0 = rf(P + 0x8), z0 = rf(P + 0x10), y0 = rf(P + 0x154) + h;
+    float ux = rf(O + 0x8) - x0, uz = rf(O + 0x10) - z0, un = sqrtf(ux * ux + uz * uz);
+    if (un <= 0) return 0;
+    ux /= un; uz /= un;
+    float oy = rf(O + 0xC) + h;
+    for (int k = 20; k <= 200; k += 20)
+        for (int sd = 1; sd >= -1; sd -= 2) {
+            float x1 = x0 + sd * k * uz, z1 = z0 - sd * k * ux, fy = floor_h(x1, z1);
+            if (fy > 9999.0f || fy < -9999.0f) continue;
+            if (los_pts(x0, z0, y0, x1, z1, y0) && los_pts(x1, z1, fy + h, rf(O + 0x8), rf(O + 0x10), oy)) return sd;
+        }
+    return 0;
 }
 static int line_of_sight(float h) { return los_line(rf(P + 0xC) + h, rf(O + 0xC) + h); }
 /* Jump shot (user: jump to fire over cover at an enemy behind it; risky, but it can also avoid shots). A shot pressed
@@ -292,7 +314,7 @@ void bot_inputs(void)
     static int on = -1;
     static FILE *log;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
-    static int jcd, jfired, jy0ok, jtest, jtt;
+    static int jcd, jfired, jy0ok, jtest, jtt, detour;
     static float jy0;
     static uint32_t rng = 12345;
     static float aim, aimv;
@@ -380,6 +402,7 @@ void bot_inputs(void)
     int oact = rs(O + 0x172), odown = !v2 && (oact == 19 || oact == 20 || oact == 21 || oact == 26);
     float dist = rf(P + 0x7C);
     int los = v2 ? 1 : line_of_sight(G[G_LOSH].v);
+    if (los) detour = 0;
     int aimed = (v2 ? ad <= 0x800 : lock) && !odown && los;
     int turn = 0;
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
@@ -414,7 +437,7 @@ void bot_inputs(void)
     case IDLE:
         if (jtest) {
             if ((act == 0 || act == 16) && ++jtt > 120) { st = JSHOT; t = 0; jtt = 0; jfired = 0; }
-        } else if (!v2 && G[G_CQ].v > 0.5f && close && !odown && (ground || act == 11)) {
+        } else if (!v2 && G[G_CQ].v > 0.5f && close && los && !odown && (ground || act == 11)) {
             l |= LV_RIGHT; r |= LV_LEFT;   /* guard: levers inward */
             if (act == 11 && cqt > G[G_CQHOLD].v && !shotlock) {   /* counter from the guard: R or L with its close bit */
                 if (rb(P + 0x1DE) & 2) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
@@ -464,7 +487,12 @@ void bot_inputs(void)
             }
             if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
             strafing = !(!v2 && !odown && (dist > G[G_FAR].v || !los));   /* no line of sight: walk in */
-            if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
+            if (!v2 && !los && !odown) {   /* no line of sight: go around, keeping the chosen side until it returns */
+                if (!detour) detour = detour_side(G[G_LOSH].v);
+                if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }
+                else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
+                else { l |= LV_UP; r |= LV_UP; }
+            } else if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
             else if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
         }
         break;

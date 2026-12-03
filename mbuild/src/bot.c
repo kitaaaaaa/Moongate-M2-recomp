@@ -268,6 +268,16 @@ void bot_inputs(void)
         if (log) fprintf(log, "%llu challenge timer %d vs %d in2 %02x\n", (unsigned long long)m2.frame, tm, vs, m2_inputs.in2);
         st = IDLE; t = 0; return;
     }
+    {   /* user: on a continue, pick a new robot. Each entry to state 4 after the first (a continue) moves to the
+         * machine id after the one last confirmed (0x503A98), cycling through 0..7; M2_BOTKEEP=1 keeps it. */
+        static uint32_t lastgs = ~0u;
+        static int selects;
+        if (gs == 4 && lastgs != 4) {
+            selects++;
+            if (selects > 1 && !getenv("M2_BOTKEEP")) mach = (int)((rw32(0x503A98) + 1) & 7);
+        }
+        lastgs = gs;
+    }
     if (gs == 4 && mach >= 0) {   /* machine select (docs/sections/select.md): move the cursor to M2_BOTMACH, confirm */
         static const int cur_of_id[8] = { 0, 4, 3, 7, 1, 2, 6, 5 };   /* inverse of table 0xC9EB0 */
         uint32_t blk = 0x51C5B0 + 0x54 * (uint32_t)(*(int32_t *)(m2.workram + 0x1C850));

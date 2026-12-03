@@ -744,6 +744,11 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   at 11.99 over floor 0). Without it the bot does not shoot (plain, guard, dash, forward-dash) and walks in instead
   of strafing. Run los1 (16000 frames, against the CPU): stages 1-5 won, all by KO, no round lost (f3282, f5776,
   f8157, f10711, f13681), stage 6 from f14128; dealt 5323, taken 2608; 740 frames locked without line of sight.
+- New robot on a continue (user: when you have to continue pick a new robot). Each entry to the select state (4) after
+  the first moves the bot's machine to the id after the one last confirmed (0x503A98), cycling through 0..7; the
+  first pick is still M2_BOTMACH. M2_BOTKEEP=1 keeps the machine (evolve.py sets it, so both bots of a game stay on
+  the same machine). Check, run nm2 (bot with all weapon weights 0, so it loses): continue state 14 at f6989, select
+  at f7052, cursor moved to 4 (id 1), 0x503A98 written 0 -> 1 at f7133, fight from f7830.
 
 ## Playing the game (window build, added 2026-12-02)
 

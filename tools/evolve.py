@@ -145,6 +145,7 @@ def play(gen, games, frames, par):
 
 
 def main():
+    os.environ['M2_BOTKEEP'] = '1'   # a bot keeps its machine on a continue here, so both bots of a game stay comparable
     gens = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     size = int(sys.argv[2]) if len(sys.argv) > 2 else 8
     frames = int(sys.argv[3]) if len(sys.argv) > 3 else 12000

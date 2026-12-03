@@ -8,8 +8,8 @@
  *   W A S D  left lever  (up, left, down, right)     Q  left shot    E  left turbo
  *   I J K L  right lever (up, left, down, right)     U  right shot   O  right turbo
  * Xbox pad (first one connected):
- *   left stick / d-pad  left lever       LB left shot     LT left turbo
- *   right stick         right lever      RB right shot    RT right turbo
+ *   left stick / d-pad  left lever       LT left shot (weapon)     X left turbo
+ *   right stick         right lever      RT right shot (weapon)    B right turbo
  *   Start = start 1, Back = coin 1
  * A stick counts as pushed in a direction past the standard XInput dead zone on that axis. */
 #include <windows.h>
@@ -22,7 +22,7 @@ typedef struct { DWORD packet; XPad pad; } XState;
 typedef DWORD (WINAPI *XInputGetStateFn)(DWORD, XState *);
 static XInputGetStateFn xget;
 enum { XB_UP = 0x0001, XB_DOWN = 0x0002, XB_LEFT = 0x0004, XB_RIGHT = 0x0008, XB_START = 0x0010, XB_BACK = 0x0020,
-       XB_LB = 0x0100, XB_RB = 0x0200 };
+       XB_B = 0x2000, XB_X = 0x4000 };
 enum { LV_SHOT = 0x01, LV_DASH = 0x02, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
 
 void input_init(void)
@@ -79,10 +79,10 @@ void input_update(HWND window)
             if (st.pad.buttons & XB_DOWN) l |= LV_DOWN;
             if (st.pad.buttons & XB_LEFT) l |= LV_LEFT;
             if (st.pad.buttons & XB_RIGHT) l |= LV_RIGHT;
-            if (st.pad.buttons & XB_LB) l |= LV_SHOT;
-            if (st.pad.lt > 64) l |= LV_DASH;
-            if (st.pad.buttons & XB_RB) r |= LV_SHOT;
-            if (st.pad.rt > 64) r |= LV_DASH;
+            if (st.pad.lt > 64) l |= LV_SHOT;
+            if (st.pad.buttons & XB_X) l |= LV_DASH;
+            if (st.pad.rt > 64) r |= LV_SHOT;
+            if (st.pad.buttons & XB_B) r |= LV_DASH;
             if (st.pad.buttons & XB_START) in0 |= 0x10;
             if (st.pad.buttons & XB_BACK) in0 |= 0x01;
             break;

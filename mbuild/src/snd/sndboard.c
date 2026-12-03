@@ -30,6 +30,7 @@ static int64_t samples_made;
 volatile double snd_main_seconds;   /* main board's emulated time; headless runs follow it */
 volatile double snd_seconds;        /* sound board's emulated time (headless: the main board waits for it) */
 int snd_headless, snd_started;
+void (*snd_sample_hook)(int64_t sample);   /* NULL in the game; songdump sets it */
 static FILE *wav;
 static int64_t wav_samples;
 
@@ -55,6 +56,7 @@ int snd_recv_byte(void)
     return b;
 }
 int snd_recv_pending(void) { return q_to_main_r != q_to_main_w; }
+const uint8_t *snd_ram_ptr(void) { return ram; }   /* sound RAM 0x000000-0x07FFFF, big-endian (songdump RAM dumps) */
 
 /* finish the WAV dump (header written last, once the length is known) */
 void snd_close_wav(void)
@@ -160,6 +162,7 @@ void snd_scheduler(M68K *c)
           } }
 #endif
         samples_made++;
+        if (snd_sample_hook) snd_sample_hook(samples_made);   /* songdump: per-sample watch, on the sound thread */
         snd_seconds = (double)samples_made / 44100.0;
         if (++chunk_n == CHUNK) flush_chunk();
         next_sample += CYCLES_PER_SAMPLE;

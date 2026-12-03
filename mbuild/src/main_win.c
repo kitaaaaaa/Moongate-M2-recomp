@@ -105,9 +105,10 @@ static void on_frame(void)
 int main(int argc, char **argv)
 {
     const char *roms = "../roms/vonu";
-    int gamma = 1, scale = 2;
+    int gamma = 1, scale = 2, mute = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--no-gamma")) gamma = 0;
+        if (!strcmp(argv[i], "--mute")) mute = 1;   /* sound board runs, nothing is played (second linked window) */
+        else if (!strcmp(argv[i], "--no-gamma")) gamma = 0;
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot") && i + 2 < argc) { shot_frame = strtoull(argv[++i], NULL, 10); shot_path = argv[++i]; }
         else roms = argv[i];
@@ -132,7 +133,7 @@ int main(int argc, char **argv)
     CreateDirectoryA("nvram", NULL);
     { extern void dbg_init(void); dbg_init(); }   /* same debug logs as von_boot.exe, to work/von_log.txt */
     m2_init(roms, "nvram/von_eeprom.bin");
-    if (!snd_start(roms, !shot_path)) fprintf(stderr, "sound board failed to start; running without sound\n");
+    if (!snd_start(roms, !shot_path && !mute)) fprintf(stderr, "sound board failed to start; running without sound\n");
     m2.on_frame = on_frame;
     i960_run(&m2.cpu);
     return 0;

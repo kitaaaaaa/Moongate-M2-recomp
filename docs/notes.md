@@ -583,6 +583,80 @@ play.
 - mbuild/src has the same three source changes (model2.c, main_win.c, input_win.c). mbuild/work was not rebuilt,
   because the workflow agents are using its von_boot.exe.
 
+## Music (sound board alone; measured 2026-12-03)
+
+**How a song is started.** Main board → sound board: `0xAE 0x10 nn` (sound_cmd 0x2B0F0 with code 0x10nn; notes
+"Sound commands"). Scan: the sound board alone (lbuild/work/songdump.exe, below) booted, sent 0xFF at 5 s and then
+`0xAE hh nn` at 6 s, for hh 0x10-0x13 and nn 0x00-0xFF, 20 s each (work/songs/scan/scan1.txt). For hh 0x10, nn 0x00-0x22 play music; 0x23-0xFE are
+silent. 0x10FF and the long sounds of hh 0x11 (0x07, 0x08, 0x2B, 0x2C, 0x54, 0x56, 0x59) never move the song pointer below, so they are
+not songs. hh 0x12 and 0x13 have no sound lasting 10 s.
+
+**Song pointer.** Sound RAM 0x3004 (u32, big-endian) points into the sound program ROM (0x600000-0x67FFFF) while a
+song plays: it is set about 3.3 s after the command (sample 410807-410901 for every song, command at 264600). A looping song
+jumps back to an address it already played (its loop start); a one-shot song stops moving the pointer. Found with RAM
+dumps every 0.25 s (song 0x0C: the only u32 that counts up and jumps back, every 23.15 s), then watched every sample
+(SD_WATCH). Song 0x19 first jumps from its intro data at 0x64D4BA back to 0x644BA8, which had not played yet; its loop
+is the later jump back to 0x644BA8.
+
+**Song per stage.** The stage table 0x193B0 (10 records of 32 bytes) holds at +4 an index into a table at **0x194F0**
+(12 records of 8 bytes: u16 song code, u16 sound 0x135x). Indexes by stage: 7, 0, 2, 3, 4, 9, 5, 6, 1, 8 →
+songs 0x08, 0x0A, 0x09, 0x01, 0x16, 0x04, 0x17, 0x19, 0x06, 0x18. Run sndstg2 (all stages except 5, same script and
+backup as stgF3) sent exactly these at state 10 for stages 0-4 and 6-9. Records 10 and 11 hold 0x1007.
+
+**Export** (work/songs/bgm/, not committed: audio from the ROMs). tools/rec_songs.sh records each song 600 s with the
+pointer watched; tools/export_songs.py cuts:
+- start = the sample the pointer is first set into the ROM;
+- looping song: end = the sample of the first jump back (one full pass); a RIFF `smpl` chunk holds the loop (start =
+  first sample the pointer held the jump's target, end = jump sample − 1);
+- one-shot song: after the song the output settles to the constant (−2, −2); end = after the last other sample.
+- 44100 Hz stereo 16-bit, exactly as this build's SCSP model writes it (no level change, no fade). Peaks are
+  2408-6302 of 32767.
+- Later passes of a loop differ by up to ~600 samples (14 ms) from the first (e.g. song 0x0C: 1020970, 1020946, 1021056,
+  1020883), so a loop length is exact for the pass written only.
+- The audio is this port's SCSP model (src/snd/scsp.c, rewritten from MAME's), not a recording of the hardware.
+
+| code | file | kind | length s | loop s | measured use (run sndstg2) | code reference |
+|---|---|---|---|---|---|---|
+| 0x1000 | vo_song_00.wav | loop | 4.329 | 4.329 | state 14 (continue screen) | none found |
+| 0x1001 | vo_song_01.wav | loop | 104.367 | 73.472 | fight, stage 3 | table 0x194F0, arena 3 |
+| 0x1002 | vo_song_02.wav | loop | 90.777 | 90.777 | - | none found |
+| 0x1003 | vo_song_03.wav | loop | 85.558 | 85.558 | - | none found |
+| 0x1004 | vo_song_04.wav | loop | 106.701 | 106.701 | - | table 0x194F0, arena 9 (stage 5, JAGUARANDI) |
+| 0x1005 | vo_song_05.wav | loop | 60.969 | 60.969 | - | none found |
+| 0x1006 | vo_song_06.wav | loop | 107.392 | 107.392 | fight, stage 8 | table 0x194F0, arena 1 |
+| 0x1007 | vo_song_07.wav | loop | 96.346 | 96.346 | - | table 0x194F0, arenas 10, 11 (stage index 11: the ids 8 vs 9 fight of state 22) |
+| 0x1008 | vo_song_08.wav | loop | 81.277 | 64.178 | fight, stage 0 | table 0x194F0, arena 7 |
+| 0x1009 | vo_song_09.wav | loop | 66.050 | 48.827 | fight, stage 2 | table 0x194F0, arena 2 |
+| 0x100A | vo_song_0a.wav | loop | 55.852 | 55.852 | fight, stage 1 | table 0x194F0, arena 0 |
+| 0x100B | vo_song_0b.wav | loop | 9.691 | 9.691 | - | constant before a call of 0x2B0F0 |
+| 0x100C | vo_song_0c.wav | loop | 23.151 | 23.151 | state 4 (machine select), state 25 (ranking) | constant before a call of 0x2B0F0 |
+| 0x100D | vo_song_0d.wav | once | 7.717 | - | state 26 (after the ranking) | constant before a call of 0x2B0F0 |
+| 0x100E | vo_song_0e.wav | once | 7.240 | - | - | none found |
+| 0x100F | vo_song_0f.wav | once | 9.671 | - | - | none found |
+| 0x1010 | vo_song_10.wav | once | 6.672 | - | - | constant before a call of 0x2B0F0 |
+| 0x1011 | vo_song_11.wav | once | 5.068 | - | - | constant before a call of 0x2B0F0 |
+| 0x1012 | vo_song_12.wav | once | 5.903 | - | - | constant before a call of 0x2B0F0 |
+| 0x1013 | vo_song_13.wav | once | 5.471 | - | state 12, match lost | constant before a call of 0x2B0F0 |
+| 0x1014 | vo_song_14.wav | once | 3.256 | - | state 12, match won | constant before a call of 0x2B0F0 |
+| 0x1015 | vo_song_15.wav | once | 5.039 | - | - | constant before a call of 0x2B0F0 |
+| 0x1016 | vo_song_16.wav | loop | 83.426 | 80.546 | fight, stage 4 | table 0x194F0, arena 4 |
+| 0x1017 | vo_song_17.wav | loop | 65.676 | 65.676 | fight, stage 6 | table 0x194F0, arena 5 |
+| 0x1018 | vo_song_18.wav | loop | 64.259 | 57.834 | fight, stage 9 (Z-GRADT) | table 0x194F0, arena 8 |
+| 0x1019 | vo_song_19.wav | loop | 64.852 | 59.850 | fight, stage 7 | table 0x194F0, arena 6 |
+| 0x101A | vo_song_1a.wav | once | 6.034 | - | - | none found |
+| 0x101B | vo_song_1b.wav | loop | 32.305 | 32.305 | attract (state 6) | none found |
+| 0x101C | vo_song_1c.wav | loop | 7.133 | 7.133 | - | constant before a call of 0x2B0F0 |
+| 0x101D | vo_song_1d.wav | loop | 6.698 | 6.698 | - | constant before a call of 0x2B0F0 |
+| 0x101E | vo_song_1e.wav | once | 84.444 | - | - | constant before a call of 0x2B0F0 |
+| 0x101F | vo_song_1f.wav | once | 90.219 | - | - | constant before a call of 0x2B0F0 |
+| 0x1020 | vo_song_20.wav | loop | 14.194 | 14.194 | - | none found |
+| 0x1021 | vo_song_21.wav | loop | 8.051 | 8.051 | state 34 (last stage won, ending scene) | constant before a call of 0x2B0F0 |
+| 0x1022 | vo_song_22.wav | once | 90.768 | - | - | constant before a call of 0x2B0F0 |
+
+"none found": not measured in run sndstg2, and the search found no reference (constants within 3 instructions before a call of
+0x2B0F0 in work/scratch/m89/all.dis, and table 0x194F0). The search is not complete: songs 0x00 and 0x1B were measured but
+are not found by it. So 0x1002, 0x1003, 0x1005, 0x100E, 0x100F, 0x101A, 0x1020 are **possibly unused**, not proven.
+
 ## Systems documented in separate sections (docs/sections/)
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
@@ -650,3 +724,6 @@ reproducibility.
   damage_detail.md, animation_data.md, docs/c/. **Not yet merged** into names.tsv / symbols.tsv / functions.md or the
   sections index above. stages_late.md reports stage 9 (id 9, Z-GRADT) reached by a scripted player with 5 s rounds
   and WINNING BY DECISION on (runs stgF3/stgF4, identical logs). Stage 5 (id 8) and a KO of id 9 were not reached.
+- 2026-12-03: all 35 songs exported (work/songs/bgm, "Music" above). The song pointer is sound RAM 0x3004, and the
+  stage → song table is 0x194F0. The window build has a --mute option (sound board runs, no output) for the second
+  linked window. src/songdump.c (sound board alone), with the RAM pointer and per-sample hook it needs in sndboard.c.

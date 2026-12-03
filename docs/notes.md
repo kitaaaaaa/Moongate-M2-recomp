@@ -721,6 +721,14 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   13). Run cq1 (16000 frames, against the CPU): stages 1-4 won (f3282, f5296, f7568, f10188), lost at stage 5
   (f15220); 5 guards, 3 counters (action 12); dealt 4286, taken 2203. Evolution run 4 stopped at generation 0
   (work/evolve_run4) to restart with these genes.
+- Guard slide, more inputs tried (user: try the inward diagonals). Same set-up, switch at f2500: both levers inward +
+  up (cdUU 9f/5f: walked forward), inward + down (cdDD af/6f: walked back), mixed (cdUD 9f/6f, cdDU af/5f: action 0 at
+  f2513, turned, x ±1.1); turbo with the levers still inward (cgT bd/7d for 6 frames: no change, action 11 to f2540);
+  only the left lever inward (cgL bf/ff: walked right), only the right (cgR ff/7f: walked left), left lever up with
+  the right inward (cgLu df/7f: walked diagonally). Every changed input ended action 11 at f2508. Switching at
+  f2462 with the CPU at distance 23-26 (ceR both right, ceDD inward + down, ceL left lever only) ended it at f2480
+  (24 frames from entry) and then walked. No input tried slid while staying in action 11; whether the game has a
+  guarded slide is **not established** (no run had the opponent attacking during the guard).
 
 ## Playing the game (window build, added 2026-12-02)
 

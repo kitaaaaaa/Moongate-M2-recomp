@@ -704,6 +704,12 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   stage-2 frames in action 14, dealt 22 there and lost stage 2 (f12158); wp2 (guard only from a sideways walk)
   won stages 1 and 2 (f4597, f5712, f9377), lost stage 3 (f11651), 18 guard attacks, dealt 3746, taken 2432 (far1:
   4359 / 1225 over its 16000 frames).
+- Bravery (user: being brave is more effective than running away, and looks cooler): forward-dash attack (both levers
+  up + turbo, in1 = in2 = 0xDD as in run dsfwd, then the R shot in the dash: Temjin kind 8 ×2) when locked, R ready
+  and fd_min ≤ distance ≤ fd_max (genes 60 / 250, cooldown fd_cd 120; no watari cancel for it); far_dist default 150;
+  the evolution score counts damage taken half (dealt − taken/2). Run brave1 (16000 frames, against the CPU):
+  stage 1 won at f3282 / f4975 (wp2: f4597 / f5712), stage 2 one round lost (f7520) and won (f12185), stage 3 lost
+  (f14679); dealt 4827, taken 2798. Evolution run 3 (old genes) was stopped at generation 2 (work/evolve_run3).
 
 ## Playing the game (window build, added 2026-12-02)
 

@@ -59,15 +59,18 @@ static struct { const char *n; float v; } G[] = {
     { "spring_d", 0.9f },
     { "dodge", 1 },         /* > 0.5: dash away from predicted hits */
     { "down_dist", 100 },   /* opponent down: back away while closer than this (obj+0x7C) */
-    { "far_dist", 200 },    /* farther than this: walk toward the opponent (user: shots are less accurate far away) */
+    { "far_dist", 150 },    /* farther than this: walk toward the opponent (user: shots are less accurate far away) */
     /* Weapon weights (user: use every weapon to the maximum): when locked and able to shoot, the bot fires the ready
      * option with the highest weight (ready bit 0 of +0x1DE R / +0x1DD L / +0x1DF C); below 0.1 = never. Defaults in
      * the order of Temjin's damage table (weapons.md): guard L 180, guard R 2 x 60-120, R 80-140, L 100, C 20. */
-    { "guard_dist", 200 },  /* guard attacks only from a sideways walk and closer than this */
+    { "guard_dist", 200 },
+    /* Forward-dash attack (user: forward dash attacks are powerful; being brave beats running away): both levers up +
+     * turbo (in1 = in2 = 0xDD, run dsfwd) and the R shot in the dash (Temjin kind 8 x2, 100-260 each, weapons.md). */
+    { "fdash", 1 }, { "fd_min", 60 }, { "fd_max", 250 }, { "fd_cd", 120 },  /* guard attacks only from a sideways walk and closer than this */
     { "w_r", 0.8f }, { "w_l", 0.55f }, { "w_c", 0.1f }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
-       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
+       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
 #define HIT_R (G[G_HITR].v)
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
@@ -185,7 +188,7 @@ void bot_inputs(void)
 {
     static int on = -1;
     static FILE *log;
-    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing;
+    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd;
     static float aim, aimv;
     static int mach = -1, pid = -1;
     if (on < 0) {
@@ -268,6 +271,7 @@ void bot_inputs(void)
     if (fire) { fire--; r |= LV_SHOT; }
     if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */
     if (firel) { firel--; l |= LV_SHOT; }
+    if (fdcd) fdcd--;
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
 
     switch (st) {
@@ -276,6 +280,9 @@ void bot_inputs(void)
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
         } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
             st = DASH; t = 0; side = dside;
+        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && lock && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
+                   dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
+            st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
         } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16)) {   /* off target: jump to turn onto it */
             st = JUMP; t = 0;
         } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (act == 0 || act == 15 || act == 16 || act == 17)) {
@@ -318,11 +325,11 @@ void bot_inputs(void)
         if (t > 40) st = IDLE;
         break;
     case DASH:   /* side dash, 3-frame press; shoot from the dash when aimed; cancel once no shot is coming */
-        if (t <= 3) { uint8_t d = (side > 0 ? LV_RIGHT : LV_LEFT) | LV_TURBO; l |= d; r |= d; }
-        else if (G[G_DASHSHOT].v > 0.5f && act == 31 && phase > 0 && aimed && !shotlock && phase <= 3) {
+        if (t <= 3) { uint8_t d = (side > 0 ? LV_RIGHT : side < 0 ? LV_LEFT : LV_UP) | LV_TURBO; l |= d; r |= d; }
+        else if ((side == 0 || G[G_DASHSHOT].v > 0.5f) && act == 31 && phase > 0 && aimed && !shotlock && phase <= 3) {
             fire = 3; shotlock = (int)G[G_DASHLOCK].v;
         }
-        if (t > 3 && act == 31 && phase > 0 && safe > G[G_DSAFE].v && t > G[G_DT].v) { st = DASHCANCEL; t = 0; }
+        if (side && t > 3 && act == 31 && phase > 0 && safe > G[G_DSAFE].v && t > G[G_DT].v) { st = DASHCANCEL; t = 0; }
         else if (t > 3 && act != 31 && act != 34) st = IDLE;
         break;
     case DASHCANCEL:   /* opposite direction + turbo -> action 32 */

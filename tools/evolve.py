@@ -4,7 +4,7 @@
 
 A population of gene files (the bot's tuning values, mbuild/src/bot.c G[]) plays linked bot-vs-bot versus games
 (tools/runvsbot.sh), both bots of a game on the same random machine (with random pairs the matchup decided most of
-the score: run 1, work/evolve_run1). Score of a bot in a game = damage dealt - damage taken
+the score: run 1, work/evolve_run1). Score of a bot in a game = damage dealt - damage taken / 2 (bravery, user request)
 (from the per-frame "hp own/opp" in its bot log) + 500 per round won - 500 per round lost (0x503AB0 = 3 / 4 in the
 write log). After each generation the better half survives and the rest is replaced by children: each gene taken
 from one of two parents (picked by score), then mutated. Nothing here is a fact about the game; the genes are the
@@ -39,8 +39,12 @@ GENES = {
     'spring_d': (0.9, 0.3, 0.99, 'f'),
     'dodge': (1, 0, 1, 'b'),
     'down_dist': (100, 0, 400, 'f'),
-    'far_dist': (200, 60, 600, 'f'),
+    'far_dist': (150, 60, 600, 'f'),
     'guard_dist': (200, 40, 600, 'f'),
+    'fdash': (1, 0, 1, 'b'),
+    'fd_min': (60, 0, 300, 'f'),
+    'fd_max': (250, 60, 500, 'f'),
+    'fd_cd': (120, 20, 400, 'i'),
     'w_r': (0.8, 0, 1, 'f'),
     'w_l': (0.55, 0, 1, 'f'),
     'w_c': (0.1, 0, 1, 'f'),
@@ -95,7 +99,8 @@ def score(botlog, wlog):
             if len(w) >= 6 and w[0] == 'W' and w[3] == '00503ab0':
                 won += w[5] == '00000003'
                 lost += w[5] == '00000004'
-    return dealt - taken + 500 * (won - lost), dict(dealt=dealt, taken=taken, won=won, lost=lost)
+    # user: being brave is more effective than running away (and looks cooler): damage taken counts half
+    return dealt - 0.5 * taken + 500 * (won - lost), dict(dealt=dealt, taken=taken, won=won, lost=lost)
 
 
 def play(gen, games, frames, par):

@@ -661,7 +661,8 @@ are not found by it. So 0x1002, 0x1003, 0x1005, 0x100E, 0x100F, 0x101A, 0x1020 a
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
 rewrote unsupported claims as **unknown** and put a "Verified by an independent check" line at the top. Function
-names from the sections are in docs/names.tsv, minus the 16 names the checkers rejected.
+names from the sections are in docs/names.tsv, minus the names the checkers rejected (16 in the first batch, 9 in
+the last; 3 copro routine names of the last batch stay in copro_cmds.md, since they are SHARC addresses).
 
 | file | system | claims re-checked / corrected |
 |---|---|---|
@@ -673,6 +674,14 @@ names from the sections are in docs/names.tsv, minus the 16 names the checkers r
 | [geom.md](sections/geom.md) | all 42 copro command numbers measured, matrix submission, camera, robot parts, floor, proximity tests | 141 / 22 |
 | [link.md](sections/link.md) | link board registers, boot role/check, per-frame block exchange 0x5032F0 / 0x5024F0, status word, remote robot | 150 / 24 |
 | [moves.md](sections/moves.md) | action selection in 0x37E10, triggers and durations of actions 2-41, sub-state obj+0x1B2 | 160 / 14 |
+| [machine_1.md](sections/machine_1.md) .. [machine_7.md](sections/machine_7.md), [machine_8_9.md](sections/machine_8_9.md) | per-machine parameters, weapons, moves (summary in "All machines" above) | see each file |
+| [stages_late.md](sections/stages_late.md) | stages 5-9, last stage, ending states 31-34, ranking and name entry | 64 |
+| [copro_cmds.md](sections/copro_cmds.md) | copro command formulas from the SHARC handlers | 64 |
+| [cpu_tactics.md](sections/cpu_tactics.md) | CPU tactic table 0x78AAC, choosers, reaction checks | 118 |
+| [special_shots.md](sections/special_shots.md) | per-machine routine slots, request codes 1-15, Temjin's special shots | 64 |
+| [damage_detail.md](sections/damage_detail.md) | hit reactions, fall pre-actions, damage pools | 62 |
+| [animation_data.md](sections/animation_data.md) | animation records and move durations, draw functions 0x8E970 / 0x8EBF0 | 64 |
+| [docs/c/](c/) | annotated C: robot.h, controls.c, robot_move.c, actions.c (not compiled) | 160 (robot.h; others in their headers) |
 
 The corrections the sections made to this file have been applied above. They concern obj+0x170 (shot state, not
 walk variant), action 18 and the 19→20→21 sequence (hit reactions, not stick or turbo input), and run
@@ -727,3 +736,5 @@ reproducibility.
 - 2026-12-03: all 35 songs exported (work/songs/bgm, "Music" above). The song pointer is sound RAM 0x3004, and the
   stage → song table is 0x194F0. The window build has a --mute option (sound board runs, no output) for the second
   linked window. src/songdump.c (sound board alone), with the RAM pointer and per-sample hook it needs in sndboard.c.
+- 2026-12-03: the last batch's 61 accepted function names merged (names.tsv, symbols.tsv, functions.md: 2,222
+  functions, 278 named); the section index above now lists all sections.

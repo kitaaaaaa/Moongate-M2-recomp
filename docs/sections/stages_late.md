@@ -308,3 +308,45 @@ stgE1, stgvE1 and stgvE2 agree (same fights, frames and results), f1800-60000, d
 
 The average fight length was far above 0x690, but the run ended at stage 2, so the stage-4 decision was not
 reached. Death-match fights are long, so this route needs runs much longer than 60000 frames.
+
+## KO win at the last stage, and states 17 / 18 (workflow wf_5be4770f-5e4, runs lsK1/lsK2/lsS1/lsS2, checked)
+
+Set-up: the stgF3 inputs reach the stage-9 fight against id 9 (state 10 at f13227). **The KO is forced by a poke**:
+`13240:5042a0=00010001` (opponent +0x1D0 = +0x1D2 = 1). The re-runs vlsK1/vlsK2/vlsS1/vlsS2 gave byte-identical write
+logs.
+
+- f13280: the player's hit makes +0x1D0 = −7 (0x3EB38); id 9's own routine 0x3EB44-0x3EB9C sets +0x1D0 = 0, +2 = 2,
+  action +0x172 = 6 (0x3EB70) and sounds 0x1157 / 0x115A / 0x1155; 0x248F8 brings +0x1D2 to 0 at f13281.
+- f13282: 0x1AB2C-0x1AB58 sees +0x1D2 == 0: 0x5032F4 = 0x40, 0x503AB0 = 0, state 11. f13283: result 3 (0x1B100),
+  0x5032F4 = 0x14 (0x1B284), 0x503A64 = 9 (0x1B2B8), and since s16 0x5042A2 == 0 (0x1B310-0x1B320) state **31**
+  (0x1B330).
+- **State 31 (0xD6AF0), 1 frame, f13284:** 0x5032F4 = 0x90, player +0x30 = 5 (0xD6B04), 0x503A60 = 1, 0x5772C0 / D8 /
+  D4 / C8 / C4 = 0, 0x577590 = 0x80 (0xD6C1C), state 32 (0xD6C30).
+- **State 32 (0xDCEF0), 7990 frames without input (lsK2):** sub-phase 0x5772D4 = 0 (0xD8210) f13284-15148, ends at
+  0xD8444 when counter 0x5772D8 > 0x38A; sub-phase 1 (0xD9F80) f15148-15780, ends at 0xDA514 (> 0x276); sub-phase 2
+  (0xDC730) f15780-21273, ends at 0xDCE6C (> 0x1573); f21274 0x5032F4 = 0x91 (0xDCFB4), 0x577590 = 0x81, state 22
+  (0xDCFD4). In sub-phase 2 a shot or start skips ahead (lsK1: right shot at f15790 → 0xDD018 sub-phase 3, state 22 at
+  f15791).
+- In sub-phase 0 the player robot is scripted: control kind 5 makes 0x25C50 call 0xD6698 (0x25CF4-0x25CFC), which
+  steps 0x5772C0 each frame; in 0x23B..0x29D it sets player health 0x503CA0 = 1 (0xD6864, from f13855); at 0x29E
+  0x5772D8 = 1 (0xD6968, f13954), held until 0x5772C4 (counting from f13993, 0xD98DC) passes 0xFA, then 0x5772D8 = 2
+  and 0x5772C0 = 0x2A0 (0xD9A9C / 0xD9AA8, f14243).
+- **State 22 (0xE4E90)** at f15792 (lsK1) / f21275 (lsK2): 0x5032F4 = 0x13; time-table entry 0 = time 0x1027 (4135),
+  machine 0 (the 9 default entries {MSB, 0x464D0} move down); wins-table entry 0 = wins 9, losses 9, machine 0. Then
+  stage index 0x503A80 = 11, 0x503A98 = 8, 0x503A9C = 9, robot_init of both objects with health +0x1D0 = **10000**
+  (0x2710, 0x28330) and +0x1D2 = 0; player control kind 1 (the opponent's not logged); 0x503A60 = 1; state 23 the same
+  frame (0xE532C).
+- **States 23 → 24 → 26 → 16** (lsK2, no input): 23 f21275-21805 (time-out at f21746, 0x5783C4 = 4, name '|||'
+  stored), 24 f21805-22192 (time-table screen, then wins screen from f21999), 26 at f22192, 16 at f22193 (timer
+  0x14A), state 0 at f22523. Backup: 0x1D00144 = '|||', time 0x1027; 0x1D00194 = '|||', machine 0, 9, 9. lsK1 entered
+  'AAA' with the pattern's shots.
+- **State 17** has one constant writer, 0x1B7AC in gs12 0x1B380 (among absolute stores that xref finds): 1P, a match
+  win (0x1B52C-0x1B558) and stage index + 1 > 9 (0x1B774-0x1B78C); then stage 0 (0x1B790), 0x31C0, 0x5032F4 = 19,
+  state 17. In normal play state 11 (0x1B260-0x1B27C) sends every stage-9 win to 31 / 33 first, so 17 is not reached
+  without a poke. **Measured with a poke** (`12940:503a80=00000009` during the stage-8 match, lsS2): state 12 at f13162
+  → stage 10 then 0, 0x5032F4 = 0x13, state 17; 17 ran 1 frame (0x503A10 = 0x12C, 0x1B968), 18 from f13163 counted
+  down to 0 and set state 22 at f13463 (300 frames); then 23, 24 at f13994, 26 at f14381, 16 at f14382. In lsS1 a start
+  press ended 18 after 49 frames.
+- **Unknown:** what 31 / 32 / the 0xD6698 script show; whether id 9 can be KO'd without a poke; the sounds of 17 and 32
+  (not logged); 0x5032F4 values 0x90 / 0x91 / 0x13 and 0x577590; why lsK2 went from attract to state 3 at f22556 with no
+  input.

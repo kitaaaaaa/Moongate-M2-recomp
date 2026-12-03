@@ -434,3 +434,39 @@ then the listed presses; Temjin vs the stage-1 CPU. "bit1" = the close-range bit
   other than Temjin/Apharmd and why those two ignore them; actions 38/39/40 by real play (only poked) and what
   0x4D930 / 0x4DC80 do in them; codes 9 and 15 not re-measured (moves.md). Runs cc3b, cc7a, cc12pa, cc13LRd diverged
   from their twins before the input.
+
+## Hit source obj+0x48 (workflow wf_5be4770f-5e4, runs ht*, checked)
+
+- **Projectile hits:** obj+0x48 = (attacker slot index << 8) | the slot's kind byte (slot record byte +0 at attacker
+  obj+0x200 + slot·0x20). The high byte is the slot (0..31), not a machine; the low byte is the projectile kind that
+  indexes the kind tables 0x562CB0 (motion) and 0x565ED0 (damage). Writers: flight hit 0xBF0D8-0xBF0E4 (loop index r8,
+  0xBF398), its mirror 0xBF5C8-0xBF5D8, end-state hits 0xBED78-0xBED84 (in 0xBED20) and 0xBEDF8-0xBEE04 (in 0xBEDA0;
+  g0 from 0xBF388 / 0xBF86C).
+- **Attack records (kind-16 hits, close range and melee):** always the constant 10 (0xE29F8 / 0xE29FC) with +0x4C = 16;
+  the damage comes from the record's selector: 0 → attacker param+0x5C4, 1 → +0x5C8, 2 → +0x5CC, 3 → 0.8·+0x5CC
+  (0xE292C-0xE29A0; Temjin 250 / 380 / 350). So 0x00A does not identify the weapon.
+- Other stores to +0x48: 0xBEF2C / 0xBEF30 (both robots cleared at the start of every 0xBEE20), 0x279DC (link copy),
+  0x282BC (init); the block copy 0xF69C0 can also write it. Before the clear, 0xBEE20 calls 0xC5F40(robot, kind,
+  0/1) for a non-zero kind of the previous frame, which fills an entry of the pool 0x576C50 from 0x13E170 + kind·32 and
+  0x13DB08 + kind·8 (purpose **unknown**).
+- Within one slot loop a slot that already hit is skipped (bit 10 of its +2 word, 0xBF108, test 0xBEFEC-0xBF000).
+- A kind 1-5 projectile can hit in flight (0xBF0E4) and again in its end state the next frame (0xBED84); the second
+  damage is discarded by the hit-ignore timer (0x3451C) (htDfL2 f5198/5199, htJL f2558/2559).
+
+**Temjin, measured** (player firing at the CPU, CPU +0x48 = 0x504118 logged):
+
+| channel (slots) | kind: when | +0x48 seen | +0x4A |
+|---|---|---|---|
+| L (0-1) | 1 stand / 2 forward dash / 3 side dash / 4 back dash / 5 jump (24) / 6 action 14 | 0x101 or 0x001 ... 0x106 | 100 / 150 / 75 / 75 / 100 / 180 |
+| R (2-5) | 7 stand or walk / 8 fwd dash / 9 side dash / 10 back dash / 11 jump / 12 action 14 | 0x407/0x507, 0x408/0x508, 0x209..0x509, 0x40A/0x50A, 0x30B..0x50B, 0x50C | ROM 0x565ED0: 7 175−0.25v (80..140), 8 320−1.2v (100..260), 9 150−0.3v (60..90), 10 125−0.25v (50..100), 11 80..140, 12 60..120 |
+| C (6) | 13 stand (action 1) / 14 fwd dash / 15 side / 16 back / 17 jump / 18 action 14 | 0x60D .. 0x612 | 20 |
+| close / melee | action 2 close R (0x4D240, records 0x498F0.., sel 0), action 7 (0x4D520, 0x49980.., sel 0), action 4 close C (0x4BD80, 0x49810.. / 0x49880.., sel 2), action-14 C with +0x1DF bit 1 (0x4C910, 0x49B14 + 20·counter, sel 2) | 0x00A | 250 / 250 / 350 / 350 |
+
+- These match the spawn-case table above (2/8/14 forward, 4/10/16 back, 3/9/15 side, 5/11/17 action 24, 6/12/18
+  action 14). damage.md's 0x507 / 0x508 from the CPU Temjin are slot 5 kind 7 and kind 8; 0x101 is slot 1 kind 1.
+- The machine is not in +0x48; it follows from the kind range (machine_*.md: Temjin 1-18, Viper2 19-36, Belgdor 37-60,
+  Raiden 61-78, Dorkas 79-102, Fei-Yen 103-138, Apharmd 139-156, Bal-Bas-Bow 157-180, ids 8/9 181-198; from the
+  docs, not re-measured) or directly from the attacker obj+0x74 → +0x64.
+- **Unknown:** close L (action 3) hits (same routine and records as close R by code, no hit measured); the selectors of
+  0x4D930 / 0x4DC80 / 0x4C230 / 0x4CC80; whether +0x44 / +0x46 tell kind-16 routines apart; 0xC5F40's effect; other
+  machines' types. htXR (0x50C) and htXL (0x106) were seen in one run each.

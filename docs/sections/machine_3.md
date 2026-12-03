@@ -87,7 +87,7 @@ give action 1 (0x38B40 path, moves.md). +0x420 = 0, so +0x180 = 12 (both shots d
 | +0x614 / +0x618 / +0x61C | jump vy / action-29 vy / fall reference | 1.6 / 3.8 / 1.6 | 1.8 / 3.8 / 1.8 |
 | +0x62C | gravity | 0.03 | 0.03 |
 | +0x648 / +0x64C / +0x650 / +0x654 | hit reaction thresholds (moves.md) | 200 / 225 / 250 / 220 | 150 / 180 / 260 / 260 |
-| +0x658 / +0x65C / +0x660 | jump / dash frame counts (which is which **unknown**) | 10 / 10 / 100 | 15 / 5 / 70 |
+| +0x658 / +0x65C / +0x660 | added to obj+0x4E on a dash / on a jump, cap (moves.md "Dash selectors") | 10 / 10 / 100 | 15 / 5 / 70 |
 | +0x488 / +0x48C | R fire sound | 0x1206 / 0x122E | 0x1200 / 0x1228 |
 
 ## Weapon spawn routines (tables 0xBD8A0 / 0xBD990 / 0xBDA80, entry 3)

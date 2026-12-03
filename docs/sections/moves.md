@@ -29,7 +29,8 @@ Runs are **not always reproducible**: movesidle (f5869 action 19 at 0x34330) and
 moveswbbb, movescib) (this count was not re-checked). movesidle ran while another heavy process was running. A
 re-run of the same idle input (movesvwbase, 6500 frames) gave action 18 at f5910 (0x342D4) like movesidle2/3 and no
 action 19 at f6154 (the moveswb* runs' inputs are not recorded). Only results seen identically in two
-runs are reported below, except where marked "one run".
+runs are reported below, except where marked "one run". The cause (a board-0 wait at the boot link check, f363) is in
+docs/notes.md under "Measurement build hooks".
 
 ## Controls bytes used by the move logic (decoded from 0x25C50, base r15 = obj+0xEC)
 
@@ -251,3 +252,36 @@ dsright `bd`, dsjump `2450-2453:in1=7f,in2=bf`, dswalk `2450-2490:in1=df,in2=df;
 - **Unknown:** the lever inputs for latch values 2, 4, 5, 7 (diagonals; only from the tables); the full stick-code →
   class switch in 0x25C50 (0x27330-0x274D0); the +0x174 = 2 / 3 rows and the +0x176 = 1 column with a shot; why side
   dashes end through action 32; 0x18348 in pre_act31; the dead 0x18290 value.
+
+## Why dashes end through action 32 (workflow wf_5be4770f-5e4, runs de*, checked)
+
+- **Wall stop at 0x36E34** (robot_move): after x += vx, z += vz it calls floor_query 0x70320 at the new point
+  (0x369A4). A height ≥ 1000.0 (0x369B8-0x369C4) is a wall: the velocity is turned to slide along it (wall angle
+  ± 0x4010, same magnitude, 0x36DC8 / 0x36DF0); then, if the action is 31 and |movement angle − wall angle| ≤ 0xFFF
+  (about ±22.5°), and (+0x17E == 0 or +0x174 == 0), action = 32 (0x36E34), +0x1B2 9 → 10, +0x17A = 0, and the robot
+  does not move this frame (0x36E50). Otherwise (0x36E54): Temjin (+0x64 == 0) in action 27 → 28 without moving;
+  else a second floor_query at the slid point (0x36EA8), and a rise > 4.0 in action 31 gives 32 at 0x36EE0 with the
+  velocity zeroed; else it slides. Other writers of 32 with a floor rise > 4.0: 0x36B20 (same angle test), 0x36BAC
+  (no angle test). None of these three was triggered in the runs.
+- **floor_query 0x70320:** outside the grid (int(coord + 512) >> 1 above 0x1FF) it returns 99999.0 and angle 0. Inside,
+  the cell is ((z + 640)/40)·32 + (x + 640)/40 in the table at [0x51BB20]; the height comes from copro commands 0x41 / 53
+  with a 20-byte record from [0x51BB24]; cell bytes with bit 5 set call a handler from 0x6F7A0. At ≥ 1000 the stored
+  angle is cell byte << 8; below 1000 the robot at 0x503AD0 gets 0x562C80, other objects 0x562C84 (1P) or 0 (meaning
+  **unknown**).
+- **Measured (Temjin):** deright2 (`2450-2470:in1=bd,in2=bd`): x += 3.5 per frame; at f2541 the query point (322.0,
+  −60.02) returns 199999.98 with wall angle 0xC000 = movement angle → 32 at 0x36E34 (phase 4, +0x174 = 0); x stays
+  318.5; action 0 at f2565 (0x318C8). deleft: mirror (x = −322, angle 0x4000). A forward dash from z = −60 at 3.2 per
+  frame reaches only z = 256.8 before its end at f2549, and back at 2.0 only −258, so they end with 0 at 0x316CC; a
+  second dash near the wall also stops at 0x36E34 (defwd2: 32 at f2579, z 320.8, angle 0; deback2: 32 at f2591, z
+  −322, angle 0x8000). In 32 against the wall the robot slides (defwd2 x −2.77, −5.43, −7.96 at z ≈ 317.6). On this
+  stage the wall starts at |x| or |z| ≈ 320 (cells 24 / 7). The Apharmd forward dash in machine_6.md that stopped at
+  z = 318 fits the same rule by arithmetic (not measured).
+- **Opposite-dash cancel, pre_act31 0x37AA0:** 0x18348(a, b) is 1 only for (0,1), (1,0), (2,3), (3,2), i.e. opposite
+  direction classes. If +0x17E > 0, +0x174 == 0, the latch +0x137 != 0xFF and 0x18348(+0x176, 0x18260[latch]) == 1 →
+  action 32 (0x37B00). decancel (right dash, then left turbo at f2480): 32 at f2480, velocity magnitude decays,
+  action 0 at f2503 (0x318C8); obj+0x1C4 stays 3.5.
+- The latch +0x137 is reset to 0xFF each frame at 0x26D74 and set at 0x27554 (from byte +0x4A of the input record
+  [fp+0x140], under conditions at 0x274FC-0x27548 that were not traced); in decancel it was written f2450-2459 but not
+  f2460-2479 although the input was held (why is **unknown**).
+- **Unknown:** the slide case and the floor-rise writers (never measured); the cell table at 0x2FC0D50 and wall
+  positions on other stages; the 0x6F7A0 handlers.

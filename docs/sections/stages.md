@@ -185,7 +185,7 @@ with fewer wins, or equal wins and losses ≤ the entry's (0xE5440-0xE5458); low
 time 0x503A18 = 30, both robots re-initialised, sound 0x100C, state 23 (0xE5720). Measured only the "no entry" path
 (2 wins in LB did not pass the default 5).
 
-## Last stage and states 17, 18, 22, 31-34 (code only, **not measured**)
+## Last stage and states 17, 18, 22, 31-34 (measured since: stages_late.md, "KO win at the last stage")
 
 - Stage index 9 in 1P: the round-end result sounds are not sent (0x1ABC8); in the last 9 seconds sound 0x1340 every
   64/32/16/8 frames (r5 ≤ 9 / ≤ 5 / ≤ 2 / ≤ 0, 0x1A5B8-0x1A684), and r7 = 1 on part of each period (t&63 ≤ 15,
@@ -194,7 +194,7 @@ time 0x503A18 = 30, both robots re-initialised, sound 0x100C, state 23 (0xE5720)
   last round was a KO; → 33 (0xDD030) → 34 (0xDD310) → 15 otherwise.
 - 17 (0x1B940): sound 0x1013, 0x1FED0, timer 300, state 18. 18 (0x1B980): counts down, start skips, then state 22.
   18 sends 0x1317 only when the timer is 480, which a start from 300 does not reach.
-- What any of these show is **unknown**.
+- What any of these show on screen is **unknown** (headless runs).
 
 ## Other links found
 

@@ -30,6 +30,27 @@ except where this project re-checked or extended them.
   run of each batch differed by f1600 (robot state in the attract demo, total cycle count off by 2); the others were
   identical. The workflow agents saw the same thing. Results from a single linked run are marked as such where it
   matters (idA/idB happened to agree).
+- **Cause found (2026-12-03, workflow wf_5be4770f-5e4, runs nd*, checked):** at f363 the game writes CN = 1 to
+  0x1A14000 (0xC64FC) and busy-polls FG 0x1A14002 while bit 7 is set (0xC6504-0xC6518). In the build FG bit 7 =
+  ~comm_zfg << 7, and comm_zfg toggles in comm_tick only once **both** processes have set link_shm->listening at their
+  own CN = 1 (mbuild/src/board/model2.c). So the process that reaches f363 first in wall-clock time spins there
+  (about 39200 FG reads per emulated frame) until the partner arrives. The vblank counters 0x5024E0/E4/E8 and
+  0x5039F8 (frame_irq_work 0x1380) keep counting during the spin, so the game is shifted against them by whole frames
+  (ndN4 at f401 = ndN1 at f400 except those counters and 0x501470/474/534/5F4/634), and code that tests 0x5024E8
+  modulo 30/240/256/300/480/600 (CPU AI) runs differently. Earliest difference: f363 (RAM identical at f360).
+  - Board 1 is started first, so it usually spins; with the NOLINK backup both boards are standalone and board 1's
+    spin has no effect on board 0. Board 0's result depends only on whether board 0 spins: 26 of 32 runs without a
+    board-0 spin had identical work RAM at f2449; the 6 with a spin all differed.
+  - Every divergent run named in the sections had a board-0 spin (from the "link board N reads" lines: reads −
+    (frames − 300); work/scratch/nondet/excess.txt), e.g. cc3b 12 frames, dfc 31, lf1b 40, moveswk0 85, cpuai3b 44;
+    their agreeing partners had none. In stages_late.md's stgT1 / stgT1b case it is stgT1b (run alone) that spun
+    (about 51 frames); stgT1 = stgT2.
+  - Single-board runs never poll FG (comm_byte_read returns 0xFF with no link) and are deterministic (ndsolo1 =
+    ndsolo2 at f3000 / 4500 / 6499).
+  - A fix was tested only in a private copy (work/scratch/nondet/fix/model2.c, mbuild unchanged): in comm_tick, after
+    setting listening, wait in wall-clock time (up to 10 s) until link_connected(). With it, linked runs were
+    identical under start delays and load, and equal to the existing no-spin results. Not tested with master/slave
+    versus backups (runvs.sh), where frame sync may add another timing dependence.
 - Speed: a two-board run to frame 2700 takes about 2 s.
 
 ## Program overview (discovery)
@@ -790,3 +811,9 @@ reproducibility.
   stated, 9 corrected and written in corrected form). New: replay.md (states 19/20 are the KO replay); weapons.md
   "Right-shot refire" and "Request codes"; moves.md "Dash selectors" (+0x658/+0x65C/+0x660 are obj+0x4E pre-loads,
   not frame counts); link.md "Hit request fields" (+0x3E..+0x46, +0x19A over the link).
+- 2026-12-03: workflow wf_5be4770f-5e4 (10 agents; 53 claims: 30 confirmed as stated, 18 confirmed with corrections, 5 refuted and
+  written in corrected form). The linked-run
+  nondeterminism is explained ("Measurement build hooks"; a fix tested only in a scratch copy, mbuild unchanged);
+  obj+0x150 = vertical velocity (damage.md); obj+0x48 = slot << 8 | kind (weapons.md "Hit source"); KO win at the
+  last stage and states 17/18 measured with pokes (stages_late.md); dashes end through 32 at the arena wall
+  (moves.md). machine_3.md's +0x658 row corrected.

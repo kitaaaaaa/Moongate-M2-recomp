@@ -37,7 +37,7 @@ Runs (all from tools/run2.sh, no player input unless said):
 | obj+0x176 | s16 | hit side 0..3 = 0x182C8(+0x50 − (+0x34 + +0x184)). Action 18 selects its animation with it | 0x34198, 0x32554 |
 | obj+0x17E | s16 | reaction variant (action 18: 0 or 1; action 19: copy of +0x4C) | 0x342DC/0x342FC, 0x3435C |
 | obj+0x174 | s16 | action 19: 1 when the damage > 500 | 0x34354 |
-| obj+0x150 | f32 | set on a reaction: 0.8 (action 19), 0.9 (action 19 with +0x174), 0.5 (action 26). Meaning **unknown** | 0x34278, 0x3439C, 0x342B4 |
+| obj+0x150 | f32 | vertical velocity (y += vy each frame; "obj+0x150" below). Set on a reaction: 0.8 (action 19), 0.9 (action 19 with +0x174), 0.5 (action 26) | 0x34278, 0x3439C, 0x342B4 |
 | obj+0x19A | s16 | 0 when a hit takes health from ≥ max/3 to below it, 1 from ≥ max/5 to below it (only when *(obj+0x70)+0x34 > 0). Action 18 and action 41 set random values. For the player 0x27970 copies it to 0x5033D2 and then sets it to −1 every frame (0x27C10, 0x27C18). Meaning **unknown** | 0x343C0-0x34464, 0x32620, 0x33164 |
 | obj+0x02 | s16 | 0 while fighting; 2 at a KO (0x3456C); 3 when +0x18C == 0x4B (0x33EAC) | damage5: 2 at f15078, 3 at f15153 |
 
@@ -68,7 +68,7 @@ Runs (all from tools/run2.sh, no player input unless said):
 | 13..18 | 20 | 0 | 0 | 999 | |
 | 19 / 20 / 21 / 22 / 23 | 150 / 40 / 100 / 120 / 120 | 0 | 0 | 999 | |
 
-Which weapon each type is: **unknown**. In damage2 the CPU (Temjin) hit the player with types 7 and 8 from slot 5.
+Which weapon each type is: see "Hit source obj+0x48" in weapons.md (type = slot << 8 | projectile kind; 0x507 / 0x508 are slot 5, kind 7 standing R and kind 8 forward-dash R). In damage2 the CPU (Temjin) hit the player with types 7 and 8 from slot 5.
 In damage3 the player's hits on the CPU had +0x4A = 0x14 (20) each time.
 
 Other writers of +0x4A: 0xBED20 (base only, `(int)table.base`, +0x4C = 1) and 0xBEDA0 (similar, not fully read). In
@@ -172,4 +172,43 @@ Runs only when obj+0x30 != 3 and obj+2 == 0. On a frame with +0x190 == 0 and +0x
 - Who writes the per-slot value v (0x5658C8 + slot·0x2C) and what it measures. 0x503A74 (it selects S = 100/105/110).
 - Action 19 as a hit reaction, actions 20/21/26 after hits, actions 2..14, the +0x4C = 16 path (0xDFCB0) and
   +0x192 (absorber) writers 0x542B0 / 0x5B3B0. None were exercised.
-- Meaning of +0x150. (+0x19A, the 0x3F900 request fields and states 19/20 are now in link.md and replay.md.)
+- (+0x150 is now in "obj+0x150" below; +0x19A, the 0x3F900 request fields and states 19/20 are now in link.md and replay.md.)
+
+## obj+0x150: vertical velocity (workflow wf_5be4770f-5e4, runs fh*, checked)
+
+- obj+0x150 is the robot's vertical velocity, units per frame: the motion routines do y (obj+0xC) += vy each frame
+  (act23 0x30C94, act24 0x30E04, act29 0x31270, act35 0x31D8C / 0x31E28, act37 0x32170, pre19 0x378A8, pre26
+  0x37934, pre28 0x379C4, Temjin +0x430 0x4CCE8 / 0x4CE20, and the 24 air-shot routines +0x3D8..+0x3E0 of all
+  machines, e.g. 0x4E170, 0x4E350, 0x4E4B0, 0x51B80 ... 0x68C70; Belgdor's entry is 0x59560). In 0x4E4B0 only the
+  gravity step depends on +0x178 > 21; y += vy runs every frame.
+- **Writers:** init 0x283DC = 0; act22 0x30BA0 = param+0x614 (every frame of 22); act35 0x31E1C = +0x614 while the
+  counter ≤ 7; act37 0x320D4 = +0x614 at counter 0; robot_input 0x385F8 = −param+0x618 (inward levers in 23/35/37 →
+  action 29); hit code 0x34278 = 0.8, 0x342B4 = 0.5, 0x3439C = 0.9, 0x343AC = 0.8; robot_move 0x36BF0 / 0x36E7C /
+  0x36F24 = 0, and 0x36FE8 = 0 (floor more than 5.0 below y, action not 19/22-29/35/37 → action 28); landing = 0 at
+  pre24 0x37808, pre26 0x37970, pre28 0x379FC, pre29 0x37A38; link copy 0x27E44.
+- **Gravity:** pre23 0x37778, pre35 0x37C24, pre37 0x37CF4: vy −= +0x62C, no cap; at vy ≤ 0 → action 24 (27 when
+  +0x180 == 15). act24 0x30DFC and the air-shot routines: −= +0x62C, cap −+0x61C. pre19 0x378A0, pre28 0x379BC:
+  −= +0x634, cap −+0x624. pre26 0x3792C: −= +0x630, cap −+0x620. act29 0x31268: += +0x638 while vy > −+0x628 (Temjin
+  starts at −3.8 < −1.2, so it stays −3.8). Temjin: 0x614 1.8, 0x618 3.8, 0x61C 1.8, 0x620 1.8, 0x624 1.8, 0x628 1.2,
+  0x62C 0.03, 0x630 0.05, 0x634 0.05, 0x638 0.08 (tools/params.py).
+- **Measured (Temjin):** jump fhjmp2: vy = 1.8 at f2450, 23 at f2453, −0.03 per frame, apex f2513, 24 at f2515, cap
+  −1.80 at f2573, landing 25 at f2574 (vy = 0). Action 26 (fhjmp2 = fhjmp3): 0.5 at f4974, −0.05 per frame, apex y
+  55.05 at f4983-4984, vy −1.85 from about f5021, landing f5032. Action 19 (fhk50a = fhk50b): 0.8 at f6107, apex 6.00
+  at f6122, floor at f6138; pre19 does not clear vy on the floor, so it stays −1.85 through action 20 to f6200. The 0.9
+  branch was reached only with a poke (fhk200pb, `5435:503B18=02580000`, d = 660 > 500).
+- **Temjin action 27, 0x4CC80** (param+0x430): counter 0 vy = −4.0 (0x4CCC8); counters 0..24 y += vy then vy += 0.17
+  (0x4CD18); 25..40 no change; > 40 vy −= 0.005 then y += vy (0x4CE18); on the floor 0 (0x4CFE4). Measured fhj15a =
+  fhj15b (`2450-2453:in1=7f,in2=bf;2480-2482:in1=de,in2=de`): 27 at f2515, y held 4.07 over f2539-2555, 28 at f2579
+  (vy = 0 at 0x36E7C), landing f2598.
+- **Exceptions (code only):** Viper2 0x542B0 (+0x430) uses it first as a target height (floor + 2.0 at 0x5430C; y
+  moves toward it by at most 4.0·(48 − c)²/2304 for counters 0..47), 0 at counter 64, then vy −= 0.03. Machine 9 uses
+  it as a downward speed (y −= v; 0x3F210 sets 0 at 0x3F30C then +0.05 per frame; 0x3F4EC = 1.0; handlers 0x392F0,
+  0x39520).
+- **Other readers:** 0x24280 / 0x24590 (every frame) predict the opponent's point: obj+0x88..+0x90 = opponent
+  +0x14 / +0x18 / +0x1C, and obj+0x98 = opp+0x18 + opp vy · t² with t = obj+0x7C / 6.0 (0x24444-0x2448C, 0x24764-
+  0x247AC). Measured: the stale −1.85 after action 19 gave the CPU's obj+0x98 = −9148.96 (fhk50a dump). What reads the
+  predicted point is **unknown**. The link copies 0x27B48 and 0x2865C store it to 0x5033A8; a third copy at 0x276C8
+  sits in a routine 0x27590 that nothing calls (whether it runs is **unknown**). The copro routines of param+0x434 /
+  +0x438 (0x69A88, 0x6A6B0, 0x6B0CC, 0x6B8E4, 0x6C3CC, 0x6DB94, 0x6E7EC, 0x6EDA8) test vy > −5.0 in action 23 as one
+  of the conditions that advance a counter +0x1A2 (alternating 17/18 once reached; output gated on > 16; in action
+  31 when +0x17E != 4); what that output is, is **unknown**.

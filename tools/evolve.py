@@ -137,7 +137,7 @@ def main():
         random.seed(gen)   # each generation's pairings and machines are reproducible from its number
         for i, g in enumerate(pop):
             write_genes(f'{EV}/g{gen}_{i}.txt', g)
-        # every bot plays two games: two rounds of random pairings, each with a random machine pair
+        # every bot plays four games: two rounds of random pairings, each pairing on one random machine, both sides
         games = []
         for _r in range(2):
             order = list(range(len(pop)))
@@ -145,6 +145,8 @@ def main():
             for a in range(0, len(order) - 1, 2):
                 m = random.randrange(8)   # both bots on the same machine, so the matchup does not decide the score
                 games.append((order[a], order[a + 1], m, m))
+                games.append((order[a + 1], order[a], m, m))   # and again with the boards swapped (board 1 did better
+                                                                # in every benchmark pair, docs/notes.md)
         res = play(gen, games, frames, par)
         fit = [0.0] * len(pop)
         for (i, j, m0, m1), r in zip(games, res):

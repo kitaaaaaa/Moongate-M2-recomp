@@ -679,6 +679,11 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   walks forward (both levers up) instead of strafing. Run far1 (16000 frames, against the CPU): stages 1, 2, 3 won
   (f4868, f7560, f10375, f13113), stage 4 from f13562; v3a had reached stage 3 at f13606. Distance histogram (50-unit
   bins) moved from mostly 150-450 (dn1) to mostly 50-250.
+- Evolution run 2 (6 generations × 8 bots, same machine per game; work/evolve): the same bot (index 2) ranked first in
+  5 of 6 generations. Benchmark (work/scratch/bench.py, its best.txt against the default genes, machines 0/1/4/5,
+  each on both boards, 12000 frames): best total +284, rounds 9 won / 11 lost, so no clear gain. Board side: the
+  best genes scored better on board 1 (slave) than on board 0 for every machine (sums +4077 against −3793); the cause
+  is **not established**. So evolve.py now plays each pairing twice with the boards swapped.
 
 ## Playing the game (window build, added 2026-12-02)
 

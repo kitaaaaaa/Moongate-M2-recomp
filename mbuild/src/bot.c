@@ -112,6 +112,21 @@ static const float WDPS[8][3] = {
     { 14.6f, 10.0f, 10.6f }, { 15.5f, 21.4f, 9.1f }, { 22.2f, 12.5f, 23.4f }, { 18.4f, 12.6f, 19.1f },
 };
 
+/* Queued shots (user: queue every weapon; the bot decides its next weapon while firing). The weapons have their own
+ * energy but one shot state obj+0x170 (weapons.md). Runs q<xy><id> (M2_BOTQTEST: weapon x, then y pressed 15 frames
+ * later, 3-frame presses, standing): QOK[id][x][y] = 1 where y fired earlier than pressing it after x ended would
+ * (x, y: 0 R, 1 L, 2 C). R->L / L->R went through queue codes 5 / 6 (obj+0x180) on ids 0, 2, 3, 5, 6, 7; ids 1 and 4
+ * fired the second at once with no code; C->R / C->L fired early on ids 1, 3, 4, 5, 7; Belgdor L->L. */
+static const unsigned char QOK[8][3][3] = {
+    { {0,1,0}, {1,0,0}, {0,0,0} },   /* 0 Temjin */
+    { {0,0,0}, {1,0,1}, {1,1,0} },   /* 1 Viper2 */
+    { {0,1,0}, {1,1,0}, {0,0,0} },   /* 2 Belgdor */
+    { {0,1,0}, {1,0,0}, {1,1,0} },   /* 3 Raiden */
+    { {0,0,0}, {1,0,1}, {1,1,0} },   /* 4 Dorkas */
+    { {0,1,0}, {1,0,0}, {1,1,0} },   /* 5 Fei-Yen */
+    { {0,1,0}, {1,0,0}, {0,0,0} },   /* 6 Apharmd */
+    { {0,1,0}, {1,0,0}, {1,1,0} },   /* 7 Bal-Bas-Bow */
+};
 static float G_get(int i);
 /* weight of option o (0-2 R / L / C, 3-5 their guard attacks) for machine id m: the plain options' gene weights
  * scaled by the measured damage per second relative to the machine's best weapon */
@@ -189,12 +204,13 @@ static struct { const char *n; float v; } G[] = {
     /* Bomb (Temjin / Apharmd; user: the shell is an explosion, not a shield, but it is fine to throw it right in an
      * enemy's face): bomb > 0.5 throws the L bomb first when no shell of its own is live and the opponent is no
      * farther than the measured flat landing distance + the shell's full radius 73 (own shots never hurt the thrower). */
-    { "bomb", 0 },   /* off by default: runs cx0 / cx6 lost score with it (docs/notes.md) */
-    { "c_air", 1 },   /* > 0.5: C first while the opponent is in a jump */
+    { "bomb", 1 },   /* on: with queued shots it scored higher for Temjin (qd0), about even for Apharmd (qd6) */
+    { "c_air", 1 },
+    { "queue", 1 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 #define LOOKAHEAD (G[G_LOOK].v)
@@ -314,14 +330,16 @@ void bot_inputs(void)
     static int on = -1;
     static FILE *log;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
-    static int jcd, jfired, jy0ok, jtest, jtt, detour;
+    static int jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
+    static const char *qtest;
     static float jy0;
     static uint32_t rng = 12345;
     static float aim, aimv;
     static int mach = -1, pid = -1;
     if (on < 0) {
         v2 = getenv("M2_BOTV2") != NULL;
-        jtest = getenv("M2_BOTJTEST") != NULL;   /* measuring aid: only jump + R shot every 120 grounded frames */   /* M2_BOTV2=1: the v2 rules (no lock / block / stick turn) for comparison */
+        jtest = getenv("M2_BOTJTEST") != NULL;
+        qtest = getenv("M2_BOTQTEST");   /* measuring aid "lr" / "rc" / .. (+ "w": strafing): first shot, the second 15 frames later, every 200 */   /* measuring aid: only jump + R shot every 120 grounded frames */   /* M2_BOTV2=1: the v2 rules (no lock / block / stick turn) for comparison */
         const char *e = getenv("M2_BOT");
         on = e && *e == '1';
         const char *l = getenv("M2_BOTLOG");
@@ -409,6 +427,17 @@ void bot_inputs(void)
     t++;
     if (shotlock) shotlock--;
     safe = tc < 0 ? safe + 1 : 0;
+    if (qlast >= 0 && ++qt >= 15) {   /* 15 frames after a shot: the next weapon, by weight, among the measured queues */
+        int rdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready }, pick = -1;
+        float best = 0.1f;
+        if (aimed && (act == 0 || act == 16) && st == IDLE && (shot == 2 || shot == 3))   /* the first still running */
+            for (int o = 0; o < 3; o++)
+                if (rdy[o] && QOK[myid & 7][qlast][o] && wweight(o, myid & 7) > best) { best = wweight(o, myid & 7); pick = o; }
+        if (pick == 0) fire = 3; else if (pick == 1) firel = 3; else if (pick == 2) firec = 3;
+        qlast = -1;   /* one queued shot: a further press while the first runs wiped the queue (run qy0 f2121-2156) */
+        qt = 0;
+        if (pick >= 0) shotlock = (int)G[G_SHOTLOCK].v;
+    }
     if (fire) { fire--; r |= LV_SHOT; }
     if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */
     if (firel) { firel--; l |= LV_SHOT; }
@@ -435,7 +464,15 @@ void bot_inputs(void)
     cqt = act == 11 ? cqt + 1 : 0;
     switch (st) {
     case IDLE:
-        if (jtest) {
+        if (qtest) {
+            qc = (qc + 1) % 200;
+            if (qtest[2] == 'w') { l |= LV_RIGHT; r |= LV_RIGHT; }   /* third char w: strafe right meanwhile */
+            for (int i = 0; i < 2; i++)   /* r = R (in2), l = L (in1), c = both (C) */
+                if (qtest[i] != 'n' && qc >= 1 + 15 * i && qc <= 3 + 15 * i) {   /* n = none */
+                    if (qtest[i] != 'l') r |= LV_SHOT;
+                    if (qtest[i] != 'r') l |= LV_SHOT;
+                }
+        } else if (jtest) {
             if ((act == 0 || act == 16) && ++jtt > 120) { st = JSHOT; t = 0; jtt = 0; jfired = 0; }
         } else if (!v2 && G[G_CQ].v > 0.5f && close && los && !odown && (ground || act == 11)) {
             l |= LV_RIGHT; r |= LV_LEFT;   /* guard: levers inward */
@@ -475,12 +512,19 @@ void bot_inputs(void)
                 float best = 0.1f;
                 int gok = act == 16 && strafing && dist <= G[G_GDIST].v;   /* guard: sideways walk, close enough */
                 for (int o = 0; o < 6; o++)
-                    if (rdy[o % 3] && (o < 3 || gok) && wweight(o, mid) > best) { best = wweight(o, mid); pick = o; }
+                    if (rdy[o % 3] && (o < 3 || gok)) {
+                        float v = wweight(o, mid), fv = 0;   /* plus the best shot that can be queued behind it (QOK) */
+                        if (o < 3 && G[G_QUEUE].v > 0.5f)
+                            for (int y = 0; y < 3; y++)
+                                if (y != o && rdy[y] && QOK[mid][o][y] && wweight(y, mid) > 0.1f && wweight(y, mid) > fv) fv = wweight(y, mid);
+                        if (v > 0.1f && v + fv > best) { best = v + fv; pick = o; }
+                    }
                 /* user: a centre weapon from the ground is a good counter to a jumping opponent (actions 22 jump, 23
                  * rising, 24 falling, 29 jump cancel; moves.md) */
                 if (G[G_CAIR].v > 0.5f && cready && (oact == 22 || oact == 23 || oact == 24 || oact == 29)) pick = 2;
                 if (pick >= 0) {
                     if (pick % 3 == 0) fire = 3; else if (pick % 3 == 1) firel = 3; else firec = 3;
+                    if (pick < 3 && G[G_QUEUE].v > 0.5f) { qlast = pick; qt = 0; }   /* decide the next one while firing */
                     if (pick >= 3) guard = 4;
                     shotlock = (int)G[G_SHOTLOCK].v;
                 }

@@ -821,6 +821,20 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   returns; with no such point it walks in as before (detour_side). Versus runs, 12000 frames, previous build (dto) /
   this one (dtn), frames without line of sight and the longest such streak, board 0: Temjin-Apharmd 2053 / 444,
   413 / 106; Belgdor mirror 4087 / 1682, 2642 / 192; Dorkas-Viper2 2518 / 849, 198 / 80.
+- Queued shots (user: queue every weapon; the bot decides its next weapon while it is firing; each weapon has its own
+  energy). M2_BOTQTEST=xy[w] (x, y in r / l / c / n; w = strafing right): press x, then y 15 frames later, 3-frame
+  presses, every 200 frames; runs q<xy><id> standing and q<xy>w<id> strafing (same results), M2_WW on obj+0x170,
+  +0x180 and the projectile kind bytes. The second weapon fired earlier than it would if pressed after the first
+  ended: R->L and L->R on ids 0, 2, 3, 5, 6, 7 through queue codes +0x180 = 5 / 6; ids 1 and 4 fired L->R, L->C, C->R,
+  C->L at once with no code; C->R / C->L also on ids 3, 5, 7; Belgdor L->L. R->R, R->C, L->C (ids 0, 2, 3, 5, 6, 7) and
+  C->C did not fire. Table QOK in bot.c. The bot (gene queue): 15 frames after a plain shot, while that shot is still
+  running (state 2 / 3), it presses the ready weapon with the highest weight among QOK; one queued shot only (a
+  further R press while the R shot ran wiped the queued L, run qy0 f2121-2156). The first shot is now chosen by its
+  weight plus the best weight that can be queued behind it. Runs, 12000 frames against the CPU, score (evolve.py),
+  ids 0-7, without queue (qo) / pair choice (qp): 3451 / 4795, 2660 / 4235, 5153 / 4773, 5304 / 4903, 3691 / 3724,
+  3024 / 3400, 2780 / 2892, 4282 / 2227; total 30344 / 30951 (single runs). States 4 / 5 (queued) appeared on every
+  machine. Bomb with queued shots (qd0 / qd6): Temjin 7084 (4 won, none lost) against 4795 without the bomb, Apharmd
+  2773 against 2892; the bomb gene is on again by default.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

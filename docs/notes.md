@@ -989,6 +989,24 @@ The user reported the screen going blank before JAGUARANDI (stage index 5). Test
   shows the next screen (UNKNOWN silhouette, tiles only) normally. The headless build is not affected.
 - M2_POKE (src/script.c): "frame:addr=hex,..." 32-bit work-RAM writes at a frame, for test runs only.
 
+## Launch sequence ocean colour (2026-12-03)
+
+The user reported the ocean in the launch sequence (arcade mode, after the robot is picked) having different colours
+each time. The launch plays only after a single confirm press: select state 4 runs ~432 frames (hangar, then a ship
+deck over the ocean, about f2180-2270) before state 5; a second shot press skips it (old test scripts and the bot did).
+- Colour path (as MAME): pixel = colour table RAM 0x1810000-0x181BFFF (R rows 0-31, G 32-63, B 64-95, 256 u16 per row)
+  at row (5-bit component of palette entry), entry luma. The ocean polygons use colour base 0x228 (0x77BD): rows 29/61/93.
+- Row loaders: 0xE2B60 lower half, 0xE2BF0 upper half, 0xE2C80 both halves, from RGB triples through table 0x5775B0.
+  0xE2F70 (called every frame, f1600-2209 measured) loads rows on request [0x577590] (jump table 0xE2FF4). The attract
+  stage [0x5770F0] (RNG & 7 at 0x2E880) is written to the request by 0xC9BD0 / 0xC9CC0. Power-on (0xE2D70) and request
+  0xC load rows 21/25/27/29 from 0x2FB6CD0 / 0x2FB7E10 / 0x2BFED8C / 0x2FB6FD0 (row 29: blue ocean).
+- **The launch issues no colour request**: no write to rows 29/61/93 between the coin and f2210 (write log). The ocean
+  shows the rows of the last attract stage: coin f1600 → request 3 at f936, row 29 from 0x2FB6490 (green); coin f9000 →
+  orange/cyan. Same inputs give the same picture; nothing random in the port.
+- This is the game code's behaviour, run unchanged. The user ruled (2026-12-03) that everything works exactly as the
+  arcade hardware does, so the port does not force the power-on colours. Whether a real cabinet shows the same is not
+  measured here (MAME source only), but the code path is the arcade program's.
+
 ## Systems documented in separate sections (docs/sections/)
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker

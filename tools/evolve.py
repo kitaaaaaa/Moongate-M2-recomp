@@ -3,8 +3,9 @@
 (user request, 2026-12-03).
 
 A population of gene files (the bot's tuning values, mbuild/src/bot.c G[]) plays linked bot-vs-bot versus games
-(tools/runvsbot.sh), both bots of a game on the same random machine (with random pairs the matchup decided most of
-the score: run 1, work/evolve_run1). Score of a bot in a game = damage dealt - damage taken / 2 (bravery, user request)
+(tools/runvsbot.sh). Each generation plays every robot pair (user request; schedule in main()), each bot getting
+every robot and every opponent robot once per board, so the matchup does not favour one bot (with random pairs the
+matchup decided most of the score: run 1, work/evolve_run1). Score of a bot in a game = damage dealt - damage taken / 2 (bravery, user request)
 (from the per-frame "hp own/opp" in its bot log) + 700 per KO win plus (3600 - frames the round took) / 6 (a quick
 KO is cooler, user request), + 200 per round won on time, - 500 per round lost (0x503AB0 = 3 / 4 in the write log). After each generation the better half survives and the rest is replaced by children: each gene taken
 from one of two parents (picked by score), then mutated. Nothing here is a fact about the game; the genes are the
@@ -149,7 +150,7 @@ def main():
     gens = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     size = int(sys.argv[2]) if len(sys.argv) > 2 else 8
     frames = int(sys.argv[3]) if len(sys.argv) > 3 else 12000
-    par = int(sys.argv[4]) if len(sys.argv) > 4 else 6
+    par = int(sys.argv[4]) if len(sys.argv) > 4 else 8   # user: not all 64 at once; 8 games = 16 emulators
     os.makedirs(EV, exist_ok=True)
     pj = EV + '/pop.json'
     if os.path.exists(pj):
@@ -166,16 +167,14 @@ def main():
         random.seed(gen)   # each generation's pairings and machines are reproducible from its number
         for i, g in enumerate(pop):
             write_genes(f'{EV}/g{gen}_{i}.txt', g)
-        # every bot plays four games: two rounds of random pairings, each pairing on one random machine, both sides
-        games = []
-        for _r in range(2):
-            order = list(range(len(pop)))
-            random.shuffle(order)
-            for a in range(0, len(order) - 1, 2):
-                m = random.randrange(8)   # both bots on the same machine, so the matchup does not decide the score
-                games.append((order[a], order[a + 1], m, m))
-                games.append((order[a + 1], order[a], m, m))   # and again with the boards swapped (board 1 did better
-                                                                # in every benchmark pair, docs/notes.md)
+        # user: every robot pair (8 x 8 = 64 games, mirror matches included) in each generation. The bot on board 0 of
+        # game (m0, m1) is (m0 + m1) % 8, on board 1 (m1 + 3*m0 + 1) % 8 (never the same bot: they differ by 2*m0 + 1,
+        # odd), through a random relabelling of the bots. So every bot plays 16 games: each robot once on each board,
+        # against each opponent robot once on each board.
+        assert len(pop) == 8, 'the all-robot-pairs schedule needs a population of 8'
+        perm = list(range(8))
+        random.shuffle(perm)
+        games = [(perm[(m0 + m1) % 8], perm[(m1 + 3 * m0 + 1) % 8], m0, m1) for m0 in range(8) for m1 in range(8)]
         res = play(gen, games, frames, par)
         fit = [0.0] * len(pop)
         for (i, j, m0, m1), r in zip(games, res):

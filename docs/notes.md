@@ -615,7 +615,7 @@ fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c).
 ## Bot (mbuild/src/bot.c, M2_BOT=1, added 2026-12-03)
 
 User request: a bot that plays Virtual-On (Temjin) from the game's own RAM state, modelled on the Gunblade NY
-autoplay (J:\gunblade-tps\srcutoplay.c: targets from the game's hit-test tables, incoming shots first). It plays
+autoplay (J:\gunblade-tps\src\autoplay.c: targets from the game's hit-test tables, incoming shots first). It plays
 only in the fight (state 10); coin/start come from M2_SCRIPT. tools/runbot.sh <name> <frames> runs it on board 0 of
 two linked boards (log <name>_bot.txt). Techniques named by the user: **jump cancel** (jump, then guard = levers
 inward while rising) and **watari dash** (dash, then the opposite direction + turbo).

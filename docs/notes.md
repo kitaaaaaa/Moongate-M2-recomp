@@ -862,6 +862,19 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.
+- Raiden's laser (user: Raiden's lasers need to be steered before firing; genes c_steer 1, c_tol 512, c_steer_t 60,
+  c_lead 0). The C (action 1) projectiles, 8 x kind 73, take their heading from the yaw obj+0x184 at the spawn
+  (0xA7EFC; the lock only sets the pitch) and do not home (kind 73 turn limits 0). The yaw does not move in action 1
+  even with a stick turn held (runs rl_t0 / rl_t1: press f2300, turn held f2300-2340, yaw 0 in both), and the spawn
+  is 20 frames after the press (runs rls1-3, all 55 lasers). Before: the bot pressed C whenever locked (lock kept up
+  to |obj+0x84 - yaw| = 0x17FF); runs rlc1-3 (Raiden vs CPU, 20000 frames; opponent health drop within 70 frames of
+  the spawn): 6 of 10 lasers within 0x200 hit, 5 of 53 outside; hits had a sideways miss of about 20 or less.
+  Now Raiden stick-turns (turn_choice, standing) until the error is at most c_tol, then presses C; it gives up after
+  c_steer_t frames. Runs rls1-3: 15 of 55 lasers hit (11 of 63 before), score 8425 (7434 before), damage dealt 13810
+  (12713). The opponent keeps moving during the 20 frames, so 33 of the 55 still spawned more than 0x200 off. A
+  lead (c_lead 1: obj+0x84 + its 4-frame rate x (20 + distance / 13)), runs rll1-3: 12 of 46 hit, score 8893 with a
+  wider spread between the runs (312-4910); not established, so off. Log line: + yaw, lz (live kind 73-78 slots),
+  lzh (those with flag bit 10; the floor end sets it too, so it does not mean a hit).
 
 ## Playing the game (window build, added 2026-12-02)
 

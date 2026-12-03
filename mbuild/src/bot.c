@@ -214,11 +214,20 @@ static struct { const char *n; float v; } G[] = {
      * caught in jump loops): each start of a move adds 1 to its rating, which halves every bore_hl frames; a move whose
      * rating is at or above bore_max is skipped. Moves: any jump (turn, shot, dodge; with separate ratings the bot
      * alternated them, runs dtb*), dash dodge, forward dash. One jump lasts about 200 frames. */
-    { "bore_hl", 600 }, { "bore_max", 2 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
+    { "bore_hl", 600 }, { "bore_max", 2 },
+    /* Raiden's laser (user: it needs to be steered before firing): its 8 kind-73 projectiles fly along the yaw
+     * obj+0x184 at the spawn and do not home (0xA7EFC, kind 73 turn limits 0); the yaw does not move during action 1,
+     * stick turn or not (runs rl_t0 = rl_t1). In runs rlc1-3 (63 lasers) 6 of 10 fired within 0x200 of obj+0x84 hit,
+     * 5 of 53 outside did. c_steer > 0.5: stick-turn first, press C once |obj+0x84 - yaw| <= c_tol; c_steer_t = frames
+     * to give up. */
+    { "c_steer", 1 }, { "c_tol", 512 }, { "c_steer_t", 60 },
+    /* c_lead > 0.5: aim at obj+0x84 moved on by its rate over the last 4 frames x (20 frames press -> spawn, runs
+     * rls1-3, + distance / 13, kind 73 speed) */
+    { "c_lead", 0 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
@@ -339,7 +348,7 @@ void bot_inputs(void)
     static int on = -1;
     static FILE *log;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
-    static int jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
+    static int csteer, jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
     static const char *qtest;
     static float jy0;
     static uint32_t rng = 12345;
@@ -453,6 +462,12 @@ void bot_inputs(void)
 
     int act = rs(P + 0x172), shot = rs(P + 0x170), phase = rs(P + 0x17E);
     int16_t diff = (int16_t)(rs(P + 0x84) - rs(P + 0x184));
+    static int16_t ahist[4]; static int ahn;   /* obj+0x84 of the last 4 frames (laser lead) */
+    int16_t arate4 = (int16_t)(rs(P + 0x84) - ahist[ahn & 3]);
+    ahist[ahn & 3] = rs(P + 0x84); ahn++;
+    int16_t cdiff = diff;   /* Raiden's laser aim error */
+    if (G[G_CLEAD].v > 0.5f && ahn > 4) cdiff = (int16_t)(diff + (int)(arate4 / 4.0f * (20.0f + rf(P + 0x7C) / 13.0f)));
+    int cad = cdiff < 0 ? -cdiff : cdiff;
     int ad = diff < 0 ? -diff : diff;
     int dside = 0, tk = 0;
     float tc = threat(&dside, &tk);
@@ -483,7 +498,8 @@ void bot_inputs(void)
         float best = 0.1f;
         if (aimed && (act == 0 || act == 16) && st == IDLE && (shot == 2 || shot == 3))   /* the first still running */
             for (int o = 0; o < 3; o++)
-                if (rdy[o] && QOK[myid & 7][qlast][o] && wweight(o, myid & 7) > best) { best = wweight(o, myid & 7); pick = o; }
+                if (rdy[o] && QOK[myid & 7][qlast][o] && wweight(o, myid & 7) > best &&
+                    !(o == 2 && (myid & 7) == 3 && G[G_CSTEER].v > 0.5f && cad > G[G_CTOL].v)) { best = wweight(o, myid & 7); pick = o; }
         if (pick == 0) fire = 3; else if (pick == 1) firel = 3; else if (pick == 2) firec = 3;
         qlast = -1;   /* one queued shot: a further press while the first runs wiped the queue (run qy0 f2121-2156) */
         qt = 0;
@@ -580,6 +596,10 @@ void bot_inputs(void)
                 /* user: a centre weapon from the ground is a good counter to a jumping opponent (actions 22 jump, 23
                  * rising, 24 falling, 29 jump cancel; moves.md) */
                 if (G[G_CAIR].v > 0.5f && cready && (oact == 22 || oact == 23 || oact == 24 || oact == 29)) pick = 2;
+                if (csteer) pick = -1;   /* already steering */
+                else if (pick == 2 && mid == 3 && G[G_CSTEER].v > 0.5f && cad > G[G_CTOL].v) {
+                    csteer = (int)G[G_CSTEERT].v; pick = -1;   /* Raiden's laser: steer first (below) */
+                }
                 if (pick >= 0) {
                     if (pick % 3 == 0) fire = 3; else if (pick % 3 == 1) firel = 3; else firec = 3;
                     if (pick < 3 && G[G_QUEUE].v > 0.5f) { qlast = pick; qt = 0; }   /* decide the next one while firing */
@@ -589,7 +609,18 @@ void bot_inputs(void)
             }
             if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
             strafing = !(!v2 && !odown && (dist > G[G_FAR].v || !los));   /* no line of sight: walk in */
-            if (!v2 && !los && !odown) {   /* no line of sight: go around, keeping the chosen side until it returns */
+            if (csteer) {   /* Raiden's laser: stand and stick-turn onto obj+0x84, then press C */
+                if (--csteer == 0) shotlock = (int)G[G_SHOTLOCK].v;   /* gave up: other weapons get a turn */
+                if (!aimed || odown || !cready) csteer = 0;
+                else if (cad <= G[G_CTOL].v) {
+                    if (shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel && !firec) {
+                        firec = 3; csteer = 0; shotlock = (int)G[G_SHOTLOCK].v;
+                    }
+                } else {
+                    turn = turn_choice(cdiff, lock ? PM_LOCK : ad <= 0x17FF ? PM_WIN : PM_OUT);
+                    if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
+                }
+            } else if (!v2 && !los && !odown) {   /* no line of sight: go around, keeping the chosen side until it returns */
                 if (!detour) detour = detour_side(G[G_LOSH].v);
                 if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }
                 else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
@@ -641,9 +672,14 @@ void bot_inputs(void)
     if (guard) { guard--; l = (uint8_t)((l & 0x0F) | LV_RIGHT); r = (uint8_t)((r & 0x0F) | LV_LEFT); }   /* inward */
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
+    int lz = 0, lzh = 0;   /* own slots 12-19 holding kinds 73-78 (Raiden's C) and those with hit bit 10 (damage.md) */
+    for (int k = 12; k < 20; k++) {
+        uint8_t kd = rb(P + 0x200 + k * 0x20);
+        if (kd >= 73 && kd <= 78) { lz++; if (rs(P + 0x200 + k * 0x20 + 2) & 0x400) lzh++; }
+    }
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
-                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast);
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh);
 }

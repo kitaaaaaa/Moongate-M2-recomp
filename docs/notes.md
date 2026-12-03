@@ -808,8 +808,11 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   bomb gene now throws L first when no own shell is live and the opponent is no farther than the flat landing distance
   + 73 (Temjin kind 1: age 30 x 3.0 = 90, weaponsW2; Apharmd 0x8B: age 35 x 4.5 = 157.5, machine_6.md sl1). Runs cx0 /
   cx6 (16000 frames, c_air off): Temjin 6748 / Apharmd 2741 against 7898 / 4639 without; in reach 4035 / 8124 frames.
-  L is the weakest weapon per second for both (8.4 / 12.5, table above), so throwing it first costs R / C shots. The
-  bomb gene is now 0 by default (L is still thrown when the normal weapon pick chooses it); evolution may switch it on.
+  Why the score dropped is **unknown** (an earlier note here said throwing L first "costs R / C shots"; the user
+  pointed out that each weapon has its own energy, and that claim was never measured). What the code shows: the
+  weapons share one shot state obj+0x170, a new R / L shot starts only at state 1, the L throw holds state 3 for 42
+  frames, and an R press during it is queued and fired after it (weapons.md, sh5a; L during R: sh4b). The bot presses
+  only at state 1, so it never queues a shot. The bomb gene is now 0 by default (L is still thrown when the normal weapon pick chooses it); evolution may switch it on.
 - Walls (user: the bots kept trying to close in on each other from both sides of thin walls and looped instead of
   going around). The close-quarters guard now needs a line of sight (close range alone went through walls). With no
   line of sight the bot tries points 20, 40 .. 200 to its right and left (right = (uz, -ux) for the direction to the

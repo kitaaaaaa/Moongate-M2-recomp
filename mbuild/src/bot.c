@@ -164,14 +164,15 @@ static struct { const char *n; float v; } G[] = {
     /* Jump shot: jshot > 0.5 jumps when the opponent is locked but behind cover and the line from the apex is clear;
      * jdodge = share of dodges done as a jump instead of a side dash; jcd = frames between jump shots. */
     { "jshot", 1 }, { "jdodge", 0.3f }, { "jcd", 120 },
-    /* Bomb cover (Temjin / Apharmd): bomb > 0.5 throws the L bomb first when no shell is live, then walks into the
-     * shell, keeping within cov_in x its radius; inside it no dodge from shots the shell destroys. */
-    { "bomb", 1 }, { "cov_in", 0.5f },
+    /* Bomb (Temjin / Apharmd; user: the shell is an explosion, not a shield, but it is fine to throw it right in an
+     * enemy's face): bomb > 0.5 throws the L bomb first when no shell of its own is live and the opponent is no
+     * farther than the measured flat landing distance + the shell's full radius 73 (own shots never hurt the thrower). */
+    { "bomb", 0 },   /* off by default: runs cx0 / cx6 lost score with it (docs/notes.md) */
     { "c_air", 1 },   /* > 0.5: C first while the opponent is in a jump */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_COVIN, G_CAIR, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 #define LOOKAHEAD (G[G_LOOK].v)
@@ -397,18 +398,15 @@ void bot_inputs(void)
     /* line of sight from the jump shot's spawn height above the robot's floor to the opponent's shot height */
     int los_air = !v2 && los_line(rf(P + 0x154) + apex, rf(O + 0xC) + G[G_LOSH].v);
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
-    /* bomb shell: live shell, my horizontal distance to it, forward / right components toward it (forward = toward
-     * the opponent, right = (uz, -ux): yaw 0 faces +z with the robot's right at +x) */
-    float bx = 0, bz = 0, brad = 0, arad = 0;
+    /* bomb: a live shell of my own, and whether the opponent is no farther than the flat landing distance + the shell's
+     * full radius 73 (0x2BE7490): Temjin kind 1 lands at age 30 moving 3.0 per frame (weapons.md, weaponsW2) = 90, Apharmd
+     * 0x8B at age 35 moving 4.5 = 157.5 (machine_6.md, sl1) */
+    float bx = 0, bz = 0, brad = 0;
     int bage = 0;
     int usebomb = !v2 && G[G_BOMB].v > 0.5f && (mid == 0 || mid == 6);
     int bs = usebomb ? bomb_slot(mid, &bx, &bz, &brad, &bage) : -1;
-    float bdx = bx - rf(P + 0x8), bdz = bz - rf(P + 0x10), bd = sqrtf(bdx * bdx + bdz * bdz);
-    if (bs >= 0) {   /* the shell's radius when the incoming shot arrives (tc frames on), age floor 49 */
-        int a = bage - (tc > 0 ? (int)tc : 0);
-        memcpy(&arad, m2.data + 0xBE7490 + 4 * (a < 49 ? 49 : a), 4);
-    }
-    int covered = bs >= 0 && bd < arad - 10.0f && tk && (m2.workram[0x66BA0 + (tk << 8 | rb(P + 0x200 + 0x20 * bs))] & 2);
+    float bland = mid == 0 ? 90.0f : 157.5f;
+    int inblast = usebomb && dist <= bland + 73.0f;   /* user: your own shots cannot hurt you, so point blank is fine */
 
     int close = (rb(P + 0x1DD) | rb(P + 0x1DE)) & 2;   /* close-range bit1 of R or L (Temjin ranges 55 / 15; C 100 left out, weapons.md) */
     cqt = act == 11 ? cqt + 1 : 0;
@@ -424,10 +422,10 @@ void bot_inputs(void)
             }
         } else if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
-        } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !covered && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
+        } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
             if (!v2 && (act == 0 || act == 16) && rnd < G[G_JDODGE].v) { st = JSHOT; t = 0; jfired = 0; }
             else { st = DASH; t = 0; side = dside; }
-        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && bs < 0 && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
+        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
         } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
@@ -443,9 +441,9 @@ void bot_inputs(void)
         } else if (odown && dist < G[G_DOWND].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
             l |= LV_DOWN; r |= LV_DOWN;   /* both levers back: walk away from the downed opponent */
         } else {
-            if (usebomb && bs < 0 && aimed && shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel &&
+            if (inblast && bs < 0 && aimed && shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel &&
                 !firec && (rb(P + 0x1DD) & 1)) {
-                firel = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* no shell: throw the bomb first */
+                firel = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* opponent in blast reach: throw the bomb first */
             }
             if (aimed && shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel && !firec) {
                 /* the ready option with the highest weight; guard attacks = levers inward + the shot (action 14,
@@ -466,13 +464,7 @@ void bot_inputs(void)
             }
             if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
             strafing = !(!v2 && !odown && (dist > G[G_FAR].v || !los));   /* no line of sight: walk in */
-            if (bs >= 0 && bd > G[G_COVIN].v * brad && lock) {   /* walk into the shell along its larger component */
-                float ux = rf(O + 0x8) - rf(P + 0x8), uz = rf(O + 0x10) - rf(P + 0x10), un = sqrtf(ux * ux + uz * uz);
-                if (un > 0) { ux /= un; uz /= un; }
-                float fwd = bdx * ux + bdz * uz, rgt = bdx * uz - bdz * ux;
-                uint8_t d = fabsf(fwd) >= fabsf(rgt) ? (fwd > 0 ? LV_UP : LV_DOWN) : (rgt > 0 ? LV_RIGHT : LV_LEFT);
-                l |= d; r |= d;
-            } else if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
+            if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
             else if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
         }
         break;
@@ -520,8 +512,8 @@ void bot_inputs(void)
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d bd %.0f brad %.1f cov %d\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
-                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bd, brad, covered);
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast);
 }

@@ -803,6 +803,13 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   Temjin 5032 with the bomb rule (cd0) / 7898 without (nc0); Apharmd 3140 (cd6) / 4639 (nc6). Shell live 1891 / 1087
   frames, the bot inside 762 / 255, a destroyable shot incoming while inside 54 / 13. Single runs; in these the rule
   lost score.
+  User correction: the shell is an explosion, not a shield (do not go into it), but it is fine to throw it right in an
+  enemy's face, and your own shots never hurt you. The walk-in, the dodge skip and the forward-dash block are gone. The
+  bomb gene now throws L first when no own shell is live and the opponent is no farther than the flat landing distance
+  + 73 (Temjin kind 1: age 30 x 3.0 = 90, weaponsW2; Apharmd 0x8B: age 35 x 4.5 = 157.5, machine_6.md sl1). Runs cx0 /
+  cx6 (16000 frames, c_air off): Temjin 6748 / Apharmd 2741 against 7898 / 4639 without; in reach 4035 / 8124 frames.
+  L is the weakest weapon per second for both (8.4 / 12.5, table above), so throwing it first costs R / C shots. The
+  bomb gene is now 0 by default (L is still thrown when the normal weapon pick chooses it); evolution may switch it on.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

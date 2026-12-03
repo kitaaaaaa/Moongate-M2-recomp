@@ -333,6 +333,9 @@ static void comm_tick(void)   /* MAME m2comm_device::comm_tick, called at vblank
     if (link_alive == 0) {
         comm_shared[0] = 0; comm_shared[2] = 0xff; comm_shared[3] = 0xff;
         link_shm->listening[link_node] = 1;          /* MAME: open the rx socket / connect the tx socket */
+        /* Wait in wall-clock time (up to 10 s) for the other board, so neither board spins emulated frames in the
+         * boot FG poll 0xC6504 (that spin made linked runs differ; docs/notes.md "Measurement build hooks"). */
+        { DWORD t0 = GetTickCount(); while (!link_connected() && GetTickCount() - t0 < 10000) Sleep(1); }
         if (link_connected()) {
             comm_zfg ^= 1;
             if (link_log && m2.frame < 372) fprintf(stderr, "link: frame %llu tick zfg -> %d\n", (unsigned long long)m2.frame, comm_zfg);

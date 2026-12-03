@@ -49,8 +49,15 @@ except where this project re-checked or extended them.
     ndsolo2 at f3000 / 4500 / 6499).
   - A fix was tested only in a private copy (work/scratch/nondet/fix/model2.c, mbuild unchanged): in comm_tick, after
     setting listening, wait in wall-clock time (up to 10 s) until link_connected(). With it, linked runs were
-    identical under start delays and load, and equal to the existing no-spin results. Not tested with master/slave
-    versus backups (runvs.sh), where frame sync may add another timing dependence.
+    identical under start delays and load, and equal to the existing no-spin results.
+  - **Applied to mbuild (2026-12-03, user's go-ahead):** comm_tick in mbuild/src/board/model2.c now waits up to 10 s
+    of wall-clock time for the partner after setting listening (a board started alone with M2_LINK set waits 10 s once,
+    then goes on). Checks with the rebuilt von_boot.exe: apfA-D (start delays 0.5 s either board, 0.2 s, none; run in
+    parallel) all f2449 = da40f988 with 2150 link reads (no spin); apfL1-6 (scripted fight, delays 0.1-0.6 s, six at
+    once) identical at f3000 / 4500 / 6499 (898b2166 / e1572a26 / 695ecb39). **Linked versus is still not
+    frame-locked:** vsf1-3 (runvs.sh, master/slave backups, same scripts) entered versus with the slave's state frames
+    identical (1 at f1926 ... 10 at f3532), but the master left the select screen at f2017 / f2015 / f2019 (when it
+    sees the slave's status 0x21) and the RAM differs between the three runs.
 - Speed: a two-board run to frame 2700 takes about 2 s.
 
 ## Program overview (discovery)

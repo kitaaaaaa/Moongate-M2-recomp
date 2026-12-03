@@ -807,8 +807,8 @@ reproducibility.
 - 2026-12-03: WARNING screen now freezes the last 3D frame (user's choice).
 - 2026-12-03: notes table rows brought in line with the sections (control kinds 3/4, action 41, obj+0x02, the idle
   fight's end). obj+0x170 = 4 and 5 measured (runs sh4b/sh4c/sh5a): the second shot queued behind the first (weapons.md).
-- 2026-12-03: workflow wf_b54b3ba9-3ab (5 investigators, 5 independent checkers; 62 claims, 53 confirmed as
-  stated, 9 corrected and written in corrected form). New: replay.md (states 19/20 are the KO replay); weapons.md
+- 2026-12-03: workflow wf_b54b3ba9-3ab (5 investigators, 5 independent checkers; 62 claims: 43 confirmed as
+  stated, 10 confirmed with corrections, 9 refuted; all written in corrected form). New: replay.md (states 19/20 are the KO replay); weapons.md
   "Right-shot refire" and "Request codes"; moves.md "Dash selectors" (+0x658/+0x65C/+0x660 are obj+0x4E pre-loads,
   not frame counts); link.md "Hit request fields" (+0x3E..+0x46, +0x19A over the link).
 - 2026-12-03: workflow wf_5be4770f-5e4 (10 agents; 53 claims: 30 confirmed as stated, 18 confirmed with corrections, 5 refuted and

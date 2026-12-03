@@ -38,12 +38,46 @@ static uint8_t rb(uint32_t a) { return m2.workram[a - 0x500000]; }
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
 enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL };
 
-#define HIT_R 30.0f      /* closest approach that counts as a hit (bot tuning value, not from the game) */
-#define LOOKAHEAD 30.0f  /* frames ahead to look (bot tuning value) */
+/* Genes: every bot tuning value (none of them comes from the game). Defaults = the hand-set v3 values; M2_BOTP=<file>
+ * of "name value" lines overrides them (tools/evolve.py breeds these files, as Quake 3 interbreeds its bots' fuzzy
+ * weights). */
+static struct { const char *n; float v; } G[] = {
+    { "hit_r", 30 },        /* closest approach that counts as a hit */
+    { "lookahead", 30 },    /* frames ahead to look at enemy shots */
+    { "jump_ad", 4096 },    /* |angle error| above which a jump turn is used */
+    { "jc_ad", 512 },       /* jump cancel once the error is below this ... */
+    { "jc_t", 20 },         /* ... or this many frames after the jump */
+    { "strafe_t", 120 },    /* frames between strafe direction changes */
+    { "dash_safe", 10 },    /* frames with no threat before a watari cancel */
+    { "dash_t", 25 },       /* earliest frame of the dash for a watari cancel */
+    { "shotlock", 15 },     /* frames between shots */
+    { "dashshot", 1 },      /* > 0.5: shoot from dashes */
+    { "dashlock", 30 },     /* frames between dash shots */
+    { "block", 1 },         /* > 0.5: block blockable shots with C (Temjin only) */
+    { "turn", 1 },          /* > 0.5: stick-turn to regain the lock */
+    { "spring_k", 0.04f },  /* aim spring */
+    { "spring_d", 0.9f },
+    { "dodge", 1 },         /* > 0.5: dash away from predicted hits */
+};
+enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
+       G_TURN, G_K, G_D, G_DODGE, G_N };
+#define HIT_R (G[G_HITR].v)
+#define LOOKAHEAD (G[G_LOOK].v)
+static void load_genes(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    char n[32];
+    float v;
+    if (!f) { fprintf(stderr, "bot: no gene file %s\n", path); return; }
+    while (fscanf(f, "%31s %f", n, &v) == 2)
+        for (int i = 0; i < G_N; i++) if (!strcmp(n, G[i].n)) G[i].v = v;
+    fclose(f);
+}
 
 /* Incoming opponent projectiles: velocity from the last frame's position. Returns the earliest closest-approach time
- * (frames) among shots that pass within HIT_R, or -1; *side = +1 to dodge to the robot's right, -1 to the left. */
-static float threat(int *side)
+ * (frames) among shots that pass within HIT_R, or -1; *side = +1 to dodge to the robot's right, -1 to the left;
+ * *kind = that shot's kind byte. */
+static float threat(int *side, int *kind)
 {
     static float lx[32], lz[32];
     static uint8_t lk[32];
@@ -67,6 +101,7 @@ static float threat(int *side)
         if (mx * mx + mz * mz > HIT_R * HIT_R) continue;
         if (best < 0 || tc < best) {
             best = tc;
+            *kind = k;
             float dx = -mx, dz = -mz;                   /* move away from the miss point ... */
             if (dx * dx + dz * dz < 1.0f) { dx = -vz; dz = vx; }   /* ... or across the shot's path */
             *side = (dx * rx + dz * rz) >= 0 ? 1 : -1;
@@ -75,19 +110,91 @@ static float threat(int *side)
     return best;
 }
 
+
+/* Stick turn model (docs/sections/aim_block.md "Turning by stick", Temjin): hold counters obj+0x114 (left) / +0x124
+ * (right), s16 x 8 per lever by direction code; v = (Y_R - Y_L) / 6144, rate = trunc(sign(v) v^2 P), yaw += rate. */
+static int TA[8] = { 100, 96, 80, 52, 100, 52, 80, 96 }, TB[8] = { 48, 48, 38, 48, 48, 48, 38, 48 },
+           TC[8] = { 42, 60, 44, 38, 40, 38, 44, 60 }, TFLOOR = 64;
+static float PM_OUT = 1280, PM_WIN = 400, PM_LOCK = 496;
+static int32_t pr32(uint32_t a) { int32_t v; memcpy(&v, m2.prog + a, 4); return v; }
+/* Other machines: the same offsets in their parameter block 0x19270[id] (notes.md). Measured for Temjin only; that
+ * the turn code reads these offsets for every machine is not checked. */
+static void load_turn_params(int id)
+{
+    uint32_t b = (uint32_t)pr32(0x19270 + 4 * id);
+    for (int d = 0; d < 8; d++) { TA[d] = pr32(b + 0x4A8 + 4 * d); TB[d] = pr32(b + 0x4C8 + 4 * d); TC[d] = pr32(b + 0x4E8 + 4 * d); }
+    TFLOOR = pr32(b + 0x508);
+    PM_OUT = (float)pr32(b + 0x50C); PM_WIN = (float)pr32(b + 0x510); PM_LOCK = (float)pr32(b + 0x514);
+}
+static void lever_step(int *c, int held)   /* held: direction code 0..7 or -1 */
+{
+    for (int d = 0; d < 8; d++) {
+        if (d == held) c[d] = c[d] > 0x5FF ? 0x600 : c[d] > 0x400 ? c[d] + 1 : c[d] + TA[d];
+        else if (held >= 0) { c[d] -= TB[d]; if (c[d] < 0) c[d] = 0; c[d] -= TC[d]; if (c[d] < TFLOOR) c[d] = 0; }
+        else { c[d] -= TB[d]; if (c[d] < TFLOOR) c[d] = 0; }
+    }
+}
+static int turn_rate(const int *cl, const int *cr, float pm)
+{
+    float yl = 2.0f * (cl[0] - cl[4]) + 1.41421356f * (cl[1] - cl[3] - cl[5] + cl[7]);
+    float yr = 2.0f * (cr[0] - cr[4]) + 1.41421356f * (cr[1] - cr[3] - cr[5] + cr[7]);
+    float v = (yr - yl) / 6144.0f;
+    if (v > 1) v = 1;
+    if (v < -1) v = -1;
+    if (v <= 0.05f && v >= -0.05f) return 0;
+    return (int)(v < 0 ? -v * v * pm : v * v * pm);
+}
+/* Yaw change predicted for: option this frame (+1 raise the yaw: left lever down / right up; -1 lower: left up /
+ * right down; 0 release), then release until the counters run out, with P fixed (an approximation: P can change as
+ * the lock or the window flips). */
+static int predict(int opt, float pm)
+{
+    int cl[8], cr[8], sum = 0;
+    for (int d = 0; d < 8; d++) { cl[d] = rs(P + 0x114 + 2 * d); cr[d] = rs(P + 0x124 + 2 * d); }
+    lever_step(cl, opt > 0 ? 4 : opt < 0 ? 0 : -1);
+    lever_step(cr, opt > 0 ? 0 : opt < 0 ? 4 : -1);
+    sum += turn_rate(cl, cr, pm);
+    for (int i = 0; i < 64; i++) {
+        lever_step(cl, -1); lever_step(cr, -1);
+        int r = turn_rate(cl, cr, pm);
+        sum += r;
+        if (!r && i > 2) break;
+    }
+    return sum;
+}
+/* Picks raise / release / lower for this frame: the option whose predicted end yaw is closest to err (s16 units). */
+static int turn_choice(int err, float pm)
+{
+    int best = 0, be = 1 << 30;
+    for (int o = -1; o <= 1; o++) {
+        int e = err - predict(o, pm);
+        if (e < 0) e = -e;
+        if (e < be) { be = e; best = o; }
+    }
+    return best;
+}
+
 void bot_inputs(void)
 {
     static int on = -1;
     static FILE *log;
-    static int st = IDLE, t, side = 1, shotlock, strafe, fire, safe;
+    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firec, safe, v2, aimok;
+    static float aim, aimv;
+    static int mach = -1, pid = -1;
     if (on < 0) {
+        v2 = getenv("M2_BOTV2") != NULL;   /* M2_BOTV2=1: the v2 rules (no lock / block / stick turn) for comparison */
         const char *e = getenv("M2_BOT");
         on = e && *e == '1';
         const char *l = getenv("M2_BOTLOG");
         if (on && l) log = fopen(l, "w");
+        const char *gp = getenv("M2_BOTP");
+        if (on && gp) load_genes(gp);
+        const char *mm = getenv("M2_BOTMACH");
+        mach = mm ? atoi(mm) : -1;
     }
     if (!on) return;
     uint32_t gs = *(uint32_t *)(m2.workram + 0x3A00);   /* 0x503A00 game state */
+    if ((*(uint32_t *)(m2.workram + 0x39F4) & 15) != 4) gs = ~0u;   /* only in mode 4, the game (0x5039F4; attract reuses 0x503A00) */
     if (gs == 14) {   /* continue screen (stages.md): start continues if there is a credit (0x3B10, newly pressed) */
         static int ct;
         int c = ct++ % 60;
@@ -96,47 +203,86 @@ void bot_inputs(void)
         if (log) fprintf(log, "%llu continue c %d in0 %02x\n", (unsigned long long)m2.frame, c, m2_inputs.in0);
         st = IDLE; t = 0; return;
     }
-    if (gs != 10) { st = IDLE; t = 0; return; }   /* fight only */
+    if (gs == 4 && mach >= 0) {   /* machine select (docs/sections/select.md): move the cursor to M2_BOTMACH, confirm */
+        static const int cur_of_id[8] = { 0, 4, 3, 7, 1, 2, 6, 5 };   /* inverse of table 0xC9EB0 */
+        uint32_t blk = 0x51C5B0 + 0x54 * (uint32_t)(*(int32_t *)(m2.workram + 0x1C850));
+        int cur = *(int32_t *)(m2.workram + (blk + 0x48 - 0x500000)), cool = *(int32_t *)(m2.workram + (blk + 0x4C - 0x500000));
+        int ph = *(int32_t *)(m2.workram + (blk + 0x0C - 0x500000)), cnt = *(int32_t *)(m2.workram + (blk + 0x04 - 0x500000));
+        int want = cur_of_id[mach & 7];
+        static int press;
+        if (ph == 0 && cool == 0) {
+            if (cur < want) m2_inputs.in2 &= (uint8_t)~LV_RIGHT;
+            else if (cur > want) m2_inputs.in2 &= (uint8_t)~LV_LEFT;
+            else if (cnt > 31) press = 3;
+        }
+        if (press) { press--; m2_inputs.in2 &= (uint8_t)~LV_SHOT; }
+        if (log) fprintf(log, "%llu select cur %d want %d cool %d ph %d\n", (unsigned long long)m2.frame, cur, want, cool, ph);
+        st = IDLE; t = 0; return;
+    }
+    if (gs != 10) { st = IDLE; t = 0; aimok = 0; return; }   /* fight only */
+    int myid = rb(P + 0x64);   /* machine id */
+    if (myid != pid) { pid = myid; if (myid >= 0 && myid < 8) load_turn_params(myid); }
 
     int act = rs(P + 0x172), shot = rs(P + 0x170), phase = rs(P + 0x17E);
     int16_t diff = (int16_t)(rs(P + 0x84) - rs(P + 0x184));
     int ad = diff < 0 ? -diff : diff;
-    int dside = 0;
-    float tc = threat(&dside);
+    int dside = 0, tk = 0;
+    float tc = threat(&dside, &tk);
+    int lock = rb(P + 0xA0), cready = rb(P + 0x1DF) & 1;    /* lock-on flag; C ready bit 0 (aim_block.md, weapons.md) */
+    int16_t want = rs(P + 0x84);
+    /* Gunblade's attract-demo spring (k 0.04, d 0.9 with a target) on the aim yaw: v = d (v + k (T - aim)) */
+    if (!aimok) { aim = rs(P + 0x184); aimv = 0; aimok = 1; }
+    aimv = G[G_D].v * (aimv + G[G_K].v * (int16_t)(want - (int16_t)(int)aim));
+    aim += aimv;
+    if (aim > 32767) aim -= 65536;
+    if (aim < -32768) aim += 65536;
+    int blockable = myid == 0 && G[G_BLOCK].v > 0.5f && tk && (m2.workram[0x66BA0 + (tk << 8 | 13)] & 1);   /* M[enemy<<8|C 13] bit 0: my C destroys it */
+    int aimed = v2 ? ad <= 0x800 : lock;
+    int turn = 0;
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
     t++;
     if (shotlock) shotlock--;
     safe = tc < 0 ? safe + 1 : 0;
     if (fire) { fire--; r |= LV_SHOT; }
+    if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
 
     switch (st) {
     case IDLE:
-        if (tc >= 0 && ground) {   /* incoming shot: dodge first */
+        if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
+            firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
+        } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
             st = DASH; t = 0; side = dside;
-        } else if (ad > 0x1000 && (act == 0 || act == 16)) {   /* off target: jump to turn onto it */
+        } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16)) {   /* off target: jump to turn onto it */
             st = JUMP; t = 0;
+        } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (act == 0 || act == 15 || act == 16 || act == 17)) {
+            /* unlocked: stick-turn toward the spring aim until |d| <= 0x1FF sets the lock (standing P, no turbo) */
+            float pm = ad <= 0x17FF ? PM_WIN : PM_OUT;
+            turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), pm);
+            if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
         } else {
-            if (ad <= 0x800 && shot == 1 && !shotlock && (act == 0 || act == 16)) { fire = 3; shotlock = 15; }
-            if (++strafe > 120) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
+            if (aimed && shot == 1 && !shotlock && (act == 0 || act == 16)) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
+            if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
             if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
         }
         break;
     case JUMP:   /* outward for 3 frames, then wait for 23 and the turn */
         if (t <= 3) { l |= LV_LEFT; r |= LV_RIGHT; }
-        else if (act == 23 && (ad <= 0x200 || t > 20)) { st = CANCEL; t = 0; }
+        else if (act == 23 && (ad <= G[G_JCAD].v || t > G[G_JCT].v)) { st = CANCEL; t = 0; }
         else if (t > 40) st = IDLE;
         break;
     case CANCEL:   /* inward 3 frames -> action 29; fire on the way down when aimed */
         if (t <= 3) { l |= LV_RIGHT; r |= LV_LEFT; }
-        if (t == 1 && ad <= 0x800 && !shotlock) { fire = 3; shotlock = 15; }
+        if (t == 1 && aimed && !shotlock) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
         if (t > 3 && act != 29 && act != 22 && act != 23) st = IDLE;
         if (t > 40) st = IDLE;
         break;
     case DASH:   /* side dash, 3-frame press; shoot from the dash when aimed; cancel once no shot is coming */
         if (t <= 3) { uint8_t d = (side > 0 ? LV_RIGHT : LV_LEFT) | LV_TURBO; l |= d; r |= d; }
-        else if (act == 31 && phase > 0 && ad <= 0x800 && !shotlock && phase <= 3) { fire = 3; shotlock = 30; }
-        if (t > 3 && act == 31 && phase > 0 && safe > 10 && t > 25) { st = DASHCANCEL; t = 0; }
+        else if (G[G_DASHSHOT].v > 0.5f && act == 31 && phase > 0 && aimed && !shotlock && phase <= 3) {
+            fire = 3; shotlock = (int)G[G_DASHLOCK].v;
+        }
+        if (t > 3 && act == 31 && phase > 0 && safe > G[G_DSAFE].v && t > G[G_DT].v) { st = DASHCANCEL; t = 0; }
         else if (t > 3 && act != 31 && act != 34) st = IDLE;
         break;
     case DASHCANCEL:   /* opposite direction + turbo -> action 32 */
@@ -147,7 +293,8 @@ void bot_inputs(void)
     }
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
-    if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x\n",
+    if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
+                     " lock %d c %d tk %d blk %d aim %d turn %d\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
-                     m2_inputs.in1, m2_inputs.in2);
+                     m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn);
 }

@@ -640,6 +640,30 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   0x503AB0 / 0x1D00038): loss at stage 3 f12241, state 14 at f12783, coin f12807 (0x1D00038 = 1 at 0x39BC), start
   f12844 (0x1D00038 = 0 at 0x3B78, state 0, 3, 4), stage 3 fought again and won (f17279); loss at stage 4 f20821,
   coin f21294, start f21331, state 0, 3, 4 again.
+- v3 (2026-12-03), from docs/sections/aim_block.md: shoots when the lock flag obj+0xA0 is 1 (locked shots home on
+  the opponent whatever the yaw); when an incoming shot is one Temjin's C destroys (matrix 0x566BA0, M[enemy<<8|13]
+  bit 0) and C is ready (obj+0x1DF bit 0), it fires C (both shots) instead of dodging; when unlocked and off by more
+  than 0x1FF it stick-turns toward a spring-filtered aim yaw (Gunblade's spring k 0.04, d 0.9), choosing each frame
+  raise / release / lower by simulating the hold counters obj+0x114 / +0x124 forward with the measured turn model.
+  Run v3a (16000 frames): stages 1 and 2 won (f5140, f10039, f13157; v2 bot6: f3819, f8031, f10408), locked on
+  11173 of 11473 fight frames. M2_BOTV2=1 restores the v2 rules.
+- Genes: every bot tuning value is a gene (bot.c G[]: hit_r, lookahead, jump_ad, jc_ad, jc_t, strafe_t, dash_safe,
+  dash_t, shotlock, dashshot, dashlock, block, turn, spring_k, spring_d, dodge), read from M2_BOTP=<file>. For machines
+  other than Temjin the turn model takes the same offsets from that machine's parameter block 0x19270[id]; that the
+  turn code reads them for every machine is **not checked**, and blocking is Temjin-only (its C kind 13).
+- Machine select: with M2_BOTMACH=<id> the bot moves the select cursor (block 0x51C5B0 + 0x54·n, cursor +0x48,
+  cooldown +0x4C) to the id's cursor (inverse of 0xC9EB0) and confirms with the right shot (select.md). The bot acts
+  only in mode 4 (0x5039F4 & 15, the game): attract uses the same 0x503A00 numbers (headless run vb1 saw state 4 at
+  f908 in attract).
+- Bot against bot (user suggestion): tools/runvsbot.sh <name> <frames> <id0> <id1> [genes0] [genes1] runs a linked
+  versus game with a bot on each board. Run vb1 (Temjin against Viper2, 12000 frames): both boards entered versus
+  (state 10 master f2434, slave f2412), Viper2 won 2 rounds to 0 (dealt 2247, taken 885); the loser's board went
+  through continue (13, 14, 0, 1) and versus started again (fights at f5700 and f11378).
+- Self-improvement (user request "like quake 3"): tools/evolve.py keeps a population of gene files, plays bot-vs-bot
+  versus games with random machine pairs (every bot two games per generation), scores each bot as damage dealt −
+  damage taken + 500 per round won − 500 per round lost, keeps the better half and fills the rest with children
+  (each gene from one of two rank-picked parents, then mutated). State in work/evolve/ (pop.json, log.tsv, best.txt).
+  Linked versus is not frame-locked, so a game's result varies between runs: scores are noisy.
 
 ## Playing the game (window build, added 2026-12-02)
 
@@ -779,6 +803,7 @@ the last; 3 copro routine names of the last batch stay in copro_cmds.md, since t
 | [damage_detail.md](sections/damage_detail.md) | hit reactions, fall pre-actions, damage pools | 62 |
 | [animation_data.md](sections/animation_data.md) | animation records and move durations, draw functions 0x8E970 / 0x8EBF0 | 64 |
 | [replay.md](sections/replay.md) | KO replay: 120-frame record in state 10, states 21, 19, 20, camera mode choice | 12 / 5 |
+| [aim_block.md](sections/aim_block.md) | projectile-vs-projectile matrix 0x566BA0, lock-on obj+0xA0, stick turn model, jump auto-turn | wf_1e6558bb-764 |
 | [docs/c/](c/) | annotated C: robot.h, controls.c, robot_move.c, actions.c (not compiled) | 160 (robot.h; others in their headers) |
 
 The corrections the sections made to this file have been applied above. They concern obj+0x170 (shot state, not

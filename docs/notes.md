@@ -676,6 +676,22 @@ pointer watched; tools/export_songs.py cuts:
 0x2B0F0 in work/scratch/m89/all.dis, and table 0x194F0). The search is not complete: songs 0x00 and 0x1B were measured but
 are not found by it. So 0x1002, 0x1003, 0x1005, 0x100E, 0x100F, 0x101A, 0x1020 are **possibly unused**, not proven.
 
+## Penalty WARNING screen (state 27) in this port (2026-12-03)
+
+The user reported the screen going blank before JAGUARANDI (stage index 5). Test runs pen2 (headless) and pen3_6860 /
+6880 / 6915 (window build, --shot) used the stage script of stgF3 with backup bkA and **M2_POKE "6600:503a1c=00100000"**
+(play clock forced high so 0x503A1C / 0x503A8C > 0x690; not a plain game run):
+- f6870: state 27 (pc 0x1B804), stage index 5 (0x1B784), u16 0x10000000 = 0x4005 (0x1B818: bit 0 set); f7151: 0x4004
+  (0x1BA04), state 7. 281 frames.
+- Screen in this port: f6860 the fight scene; from f6880 no polygons (log "0 polygons, 2 windows"), tile layers only:
+  HUD and **WARNING!!** (0x20480(1), tile copy from 0x2FE0F54 by 0x1DC70 to tile RAM 0x1000000 + (row·64 + col)·2,
+  rows 17-21, cols 4-57), cleared on alternate 32-frame halves (0x20480(0) → 0x1DED0), over the plain backdrop.
+- MAME (model2.cpp render_mode_w): bit 0 = "Test Mode (Host can access memories that are always being reloaded)";
+  with it set MAME draws framebuffer memory 0x11600000 / 0x11680000 (draw_framebuffer) instead of polygons. No VO
+  instruction has 0x11600000 or 0x11680000 as an operand (tools/xref.py). This port does not use bit 0 for display.
+  What the real board shows behind WARNING!! is **not established**.
+- M2_POKE (src/script.c): "frame:addr=hex,..." 32-bit work-RAM writes at a frame, for test runs only.
+
 ## Systems documented in separate sections (docs/sections/)
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
@@ -760,3 +776,4 @@ reproducibility.
 - 2026-12-03: mbuild rebuilt with all fixes (link burst, controls, --mute, songdump); a single-board run matched solo1
   byte for byte (cycles 1064770007, work RAM at f1600 and f2449). tools/runvs.sh and rec_songs.sh now use mbuild.
   Linked versus explained and made repeatable (runs vs6-vs9, "Linked versus").
+- 2026-12-03: penalty WARNING screen (state 27) examined with a poked run ("Penalty WARNING screen"); M2_POKE added.

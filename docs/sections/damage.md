@@ -149,10 +149,10 @@ Runs only when obj+0x30 != 3 and obj+2 == 0. On a frame with +0x190 == 0 and +0x
   obj+2 = 3 (0x33EAC, +0x18C == 0x4B, 75 frames after the KO).
 - After the KO the states were 21 (f15093), 19 (f15183, set by 0x87998), 20 (f15184, 0x885F4) and 12 (f15362,
   0x88AF4). During state 20, 0xF69C0 copied blocks back into the player object, and the KO code ran again at f15287.
-  After the time-up in damage1 the order was 21 → 12 instead. What states 19/20 show is **unknown**.
+  After the time-up in damage1 the order was 21 → 12 instead. States 19/20 are the KO replay (docs/sections/replay.md).
 - 0x1AB60 sends sound_cmd 0x1110 when (0x5024E8 & 0x3F) == 0 and 0 < player +0x1D0 < +0x1D8/8. 0x1AB9C then sends
   by 0x503AB0: 5 → 0x1312, 1 → 0x1315, 0 → 0x1314, 2 → 0x1313 (0x1ABD4, 0x1AC08, 0x1AC3C, 0x1AC84), each only when
-  0x503A7C != 0 or 0x503A80 != 9. damagev6: state 11 (0x1B1A8) then set 0x503AB0 = 4 (meaning **unknown**).
+  0x503A7C != 0 or 0x503A80 != 9. damagev6: state 11 (0x1B1A8) then set 0x503AB0 = 4, a counted loss (replay.md).
 - Action 41 (0x33110) calls the per-machine callback param[0x440]. When (0x5024E8 & 7) == 0 (every 8 frames in damage4
   f6726-6982) it sets +0x19A = (0xF5C98() & 0xFF) mod *(obj+0x70)+0x34 (0xF5C98 is a 31-bit multiplier generator). It zeroes +0x1C4.
 
@@ -172,4 +172,4 @@ Runs only when obj+0x30 != 3 and obj+2 == 0. On a frame with +0x190 == 0 and +0x
 - Who writes the per-slot value v (0x5658C8 + slot·0x2C) and what it measures. 0x503A74 (it selects S = 100/105/110).
 - Action 19 as a hit reaction, actions 20/21/26 after hits, actions 2..14, the +0x4C = 16 path (0xDFCB0) and
   +0x192 (absorber) writers 0x542B0 / 0x5B3B0. None were exercised.
-- Meaning of +0x19A, +0x150, 0x3F900, and of game states 19/20 after a KO.
+- Meaning of +0x150. (+0x19A, the 0x3F900 request fields and states 19/20 are now in link.md and replay.md.)

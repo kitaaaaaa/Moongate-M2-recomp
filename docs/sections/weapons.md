@@ -76,9 +76,9 @@ The fire flags are cleared each frame at 0x346A8-0x346B0.
 | obj+0x139 (L) | action 3 if obj+0x170 == 1 and param+0x3E8 != 0 (0x38994) | obj+0x170 = 3 if obj+0x170 == 1 (0x38A5C); action 15 → 16, 17 → 0 |
 | obj+0x13A (C) | action 4 if obj+0x170 == 1 and param+0x3EC != 0 (0x38B14) | action 1 if obj+0x170 == 1 (0x38B40) |
 
-Other cases in the same code set obj+0x180 (values 1..6 and 10..14) and sometimes obj+0x182 (0..3) instead: current
+Other cases in the same code set obj+0x180 (values 1..15, "Request codes obj+0x180 / +0x182" below) and sometimes obj+0x182 (0..3) instead: current
 action 2, 3 or 20 with one of the param words +0x3F0..+0x420 non-zero, or obj+0x170 already 2 or 3 (for example L
-latch with obj+0x170 == 2 → obj+0x180 = 5 at 0x38A48; R latch with obj+0x170 == 3 → obj+0x180 = 6 at 0x3888C). What these values do is **unknown**. Measured: obj+0x170 is 1 in the idle stand. The write at
+latch with obj+0x170 == 2 → obj+0x180 = 5 at 0x38A48; R latch with obj+0x170 == 3 → obj+0x180 = 6 at 0x3888C). What they do is in "Request codes obj+0x180 / +0x182" below. Measured: obj+0x170 is 1 in the idle stand. The write at
 0x38A5C requires obj+0x170 == 1, and 0x4B8F8 sets it back to 1 at f2494.
 
 **obj+0x170** is therefore the shot state. 2 = right shot and 3 = left shot are set here. 5 is set by 0x4B940; 6 is set at
@@ -104,8 +104,7 @@ of f2514, the left fire flag is set 17 frames into state 4, and the left-shot ro
 | sh5a | left shot f2450-2455, right shot f2465-2470 | 3 at f2452 (0x38A5C); +0x180 = 6 at f2467 (0x3888C, right press while 3); 5 at f2479 (0x4B940, left-shot counter 28 with +0x180 == 6, clears +0x180); 2 at f2492 (0x4BC90); 1 at f2591 (0x4B594) | +0x1AC at f2477 (0x4B928), +0x1AB at f2493 and again at f2538 (both 0x4B470) |
 
 State 5 is the mirror case: a right shot queued behind a left shot. The routine for state 5 (+0x3B8, 0x4BC20) sets
-state 2 after 13 frames and the right-shot routine then runs. Why the right fire flag was set twice in sh5a (once in
-sh4c) is **not established**. Machines other than Temjin were not measured.
+state 2 after 13 frames and the right-shot routine then runs. Why the right fire flag was set twice in sh5a is explained in "Right-shot refire" below. Machines other than Temjin were not measured.
 
 Other callers: action 1 (0x30560) calls +0x3C8 (Temjin 0x4C230, which sets obj+0x1AD at 0x4C448). Actions 2/3/4
 (0x2F080/0x2F1C0/0x2F320) call +0x3E4/+0x3E8/+0x3EC. Action 14 (0x30090) calls +0x424/+0x428/+0x42C (Temjin
@@ -348,8 +347,90 @@ call sites differ (0xBF394, 0xBF878):
 - Copro commands 37, 56, 63, 69, 70 and 71: arguments are listed above. Their SHARC handlers are **not decoded**.
 - 0x2BE7490 (end-state hit radius by age) is outside work/prog.bin: values **unknown**.
 - Purpose of the second kind handler (0xBF910, "HAND_PUT") is **unknown**. Kind 1's is 0xA0090.
-- The obj+0x180 codes 1..4 and 10..14 (5 and 6 are measured above) and obj+0x182 codes (0..3) are **unknown**. Actions 2/3/4 and 14 (close-range
+- obj+0x180 / +0x182 codes: see "Request codes" below for what is measured and what is not. Actions 2/3/4 and 14 (close-range
   and action-14 shots) were not measured.
 - Kinds 2-6 and 8-12/14-18 (dash, air and action-14 shots) were not measured. Other machines' kinds were not read.
 - obj+0x13B and obj+0x13C (used in the 0x37E10 action-14/jump paths) were not traced.
 - The run-to-run differences described at the top are unexplained. notes.md records two identical runs (idA/idB).
+
+## Right-shot refire (workflow wf_b54b3ba9-3ab, runs dfa-dfe, checked by vdfc/vdfc2)
+
+Temjin's right shot standing, **0x4B3B0**, is a phase machine on obj+0x17C with obj+0x178 as frame counter:
+- Phase 0 (wind-up, anim 0x47560): at the end of its animation counter = 0, phase 1, and **obj+0x141 is cleared**
+  (0x4B420 / 0x4B428 / 0x4B440).
+- Phase 1 (anim 0x47568): at counter 0 the fire flag obj+0x1AB = 1 (0x4B468-0x4B470). At its end: obj+0x180 == 13 →
+  action 9 (0x4B4AC-0x4B4D4); else if obj+0x141 != 0 and (obj+0x1DE & 0xFF) == 1 → phase 1 again (0x4B4FC), obj+0x141
+  cleared (0x4B500), counter reset (0x4B528), so the flag is set again; else phase 3 (0x4B50C; state 4 if obj+0x180 ==
+  5, 0x4B51C).
+- Phase 3 (anim 0x47570) end: obj+0x170 = 1, obj+0x17C = 0 (0x4B58C / 0x4B594).
+- The animation lengths are behind pointers outside prog.bin; measured lengths: phase 0 8 frames, phase 1 45, phase 3
+  9, the state-5 routine 13.
+
+**obj+0x141** counts right-shot presses: +1 on each new right press (0x270EC / 0x270F0, the path that sets obj+0x13F =
+0xFF at 0x270E4). The state-5 routine **0x4BC20** ends with obj+0x170 = 2, obj+0x17C = 1, obj+0x178 = 0 (0x4BC90 /
+0x4BC98 / 0x4BC9C): it enters the right shot at phase 1 and skips phase 0, which is the only clear of obj+0x141 before
+the first shot. So the right press that queued state 5 is still counted at the end of phase 1 and the shot fires again:
+
+| run | fire | end of phase 1 | second fire | phase 3 | state 1 |
+|---|---|---|---|---|---|
+| dfc (sh5a script: L f2450, R f2465) | f2493 | f2537: obj+0x141 != 0 → phase 1 again (0x4B4FC), 0x141 = 0 | f2538 | f2582 | f2591 |
+| dfd (sh4c script: R f2450) | f2461 (0x141 cleared at f2460 by 0x4B440) | f2505 → phase 3 | — | f2505 | f2514 |
+
+- obj+0x141 after the f2465 press was 1 in dfc but 0x0A / 0x0D in the checker's reruns (what set the earlier values is
+  **unknown**); what matters is that it is non-zero at f2537. obj+0x1DE was 1 at f2537 in all runs (0x4B170 writes 1
+  each frame; 0x4B27C sometimes writes 3 after it, e.g. vdfc f2530).
+- Two projectiles were spawned one after the other, both kind 7 in slot 5 (0x503D70): at f2493 (0xA15C4 / 0xA15DC)
+  and at f2538, freed at f2599. Whether the second one gets the homing bit 13 (0x9EBC4, only when obj+0xA0 != 0 at
+  0x9EB14) varies: obj+0xA0 was cleared at f2500 in dfe/dfc/dfa/vdfc (no bit), but stayed 1 until f2554 in vdfc2
+  (bit set at f2538).
+- Runs with the same script differ in detail (dfa: the first projectile hit at f2504; dfc/dfe: no hit); the shot
+  state and fire-flag frames were the same.
+- **Unknown:** whether a right press during a plain right shot's phase 1 also refires (the code says it should when
+  (obj+0x1DE & 0xFF) == 1; not run); the walk variants 0x4B5C0 / 0x4BCC0; other machines; why bit 1 of obj+0x1DE must
+  be clear.
+- M2_WW detail: the high end of a range is exclusive (0x503C0F-0x503C11 does not log 0x503C11).
+
+## Request codes obj+0x180 / +0x182 (workflow wf_b54b3ba9-3ab, runs cc*, checked)
+
+Inputs below: `$I` = the action-14 entry `2450-2450:in1=bf,in2=7f;2451-2453:in1=be,in2=7e;2454-2460:in1=bf,in2=7f`,
+then the listed presses; Temjin vs the stage-1 CPU. "bit1" = the close-range bit of the shot channel (special_shots.md).
+
+- **Writers.** A scan of every discovered instruction finds the robot's +0x180 / +0x182 only in robot_input 0x37E10,
+  the generic action handlers (0x2F910, 0x2FC40, 0x30A60, 0x30E60, 0x31290, 0x32950, 0x32D50), robot_move 0x33440,
+  the pre-handlers 0x37720, 0x377E0, 0x37A10, 0x37BC0, 0x37C90, the per-machine weapon routines 0x4B3B0-0x67780, and
+  0xCF758 (attract state 12). 0x37E10 writes codes **1..15**: 7 at 0x38130, 8 at 0x38160, 9 at 0x38188, 15 at
+  0x384C8, 10/11/12 at 0x38794 / 0x38924 / 0x38AE0, 3/2 at 0x387C0 / 0x387E4, 1/4 at 0x38950 / 0x38974, 5 at 0x38A48,
+  6 at 0x3888C, 13 and 14 at 0x38828 / 0x389C0 / 0x389DC / 0x38A30.
+- **+0x182** is written only with code 13 or 14 (0x38830 = 2, 0x389C8 = 1, 0x389E4 = 3, 0x38A34 = 0), never cleared,
+  and only read to copy it to obj+0x174 when code 13 (action 9) or 14 (action 10) is consumed.
+
+| code | set when | Temjin result (measured) | runs |
+|---|---|---|---|
+| 1 | L press with L bit1 during action 2 (0x38950) | action 7 at counter 42 (0x4D3E8), +0x180 cleared (0x4D41C); action 7 (0x2F6D0 → +0x3F8 = 0x4D520) → action 2 (0x4D564) → 0 | cc1c/d (f2608, 7 at f2643, 2 at f2679, 0 at f2702) |
+| 2 | R press with bit1 during action 3 (0x387E4) | not consumed (0x4D240 tests only 1, 3, 14); still 2 at f2800 | cc2a/b |
+| 3 | R press with R bit1 during action 2 (0x387C0) | as code 1 | cc3a/c/d |
+| 4 | L press with bit1 during action 3 (0x38974) | not consumed; still 4 at f2800 | cc4c/d |
+| 5 / 6 | L / R press during an R / L shot (0x38A48 / 0x3888C) | shot state 4 / 5 (above). Set during action 14 they are not consumed and are cleared by the next shot start (0x388F4 / 0x38AB0) | sh4b, sh5a, cc13La/b, cc5ia/b, cc6ia/b |
+| 7 / 8 | R / L with bit1 during action 11 (0x38130 / 0x38160) | action 11 (0x2FC40) → 12 / 13 at its end (0x2FDA8) → (+0x400/+0x404 = 0x4D670) action 2 with counter 21 (0x4D724, cleared 0x4D744) → 0 | cc7b/c/d, cc8c/d |
+| 10 / 11 / 12 | R / L / C press during action 20 (0x38794 / 0x38924 / 0x38AE0) | with bit1: action 39 / 38 / 40 (0x32BA4, cleared 0x32BAC) → 0; without bit1: action 21 (0x32D0C). Codes set while action 20's counter < param+0x644 / 2 are cleared each frame (0x32A5C). Action 20 was forced by M2_POKE (0x503C40 = 0x00140000, +0x17A = 60), not reached by play | cc10p/pb, cc11pa/b, cc12pb, cc10fa/b |
+| 13 | shot with bit1 while +0x170 is 2 or 3; +0x182 = 0 R→R, 1 R→L, 2 L→R, 3 L→L | consumed by the R routine at the end of its shot phase (action 9, 0x4B4C0) or the L routine at counter 28 (0x4B95C): +0x174 = +0x182, +0x176 = −1; action 9 → action 2 (+0x174 0/2) or 3 (1/3) after 16 frames (0x2FB54 / 0x2FB40, cleared 0x2FB64) | cc13Ra/b, cc13L2c/d, cc13LRc, cc13LLc/d |
+| 14 | the same stores as 13 | action 10 with +0x174 = +0x182 (cc1a/b: an L press one frame before L bit1 was set gave 14 / +0x182 = 2) | cc1a/b |
+
+- Action 21 (0x32D50) tests codes 10 / 11 / 12 at the end of its animation (0x32E6C-0x32EF0: 10 → action 0 with +0x170
+  = 2, 11 → +0x170 = 3, 12 → action 1; otherwise action 0 with +0x170 = 1, 0x32F20). Both writers of action 21
+  (0x32D0C, 0x330BC) clear +0x180 first or come from action 26, so no path reaching those tests with a code was found.
+- **Per machine** (+0x3E4 / +0x3E8 close routines): 1 → action 5, 2 → 6, 3 → 7, 4 → 8 for Raiden (0x50510, 0x501E0),
+  Belgdor (0x57EA0, 0x57B70), Dorkas (0x5FBD0, 0x5F8F0) and Bal-Bas-Bow (0x66B30, 0x66800; code 1 also sets +0x1AE = 2,
+  +0x1A4 = 0 at 0x66D68). Temjin 0x4D240 and Apharmd 0x63960: 1 and 3 → action 7 only. Viper2 (+0x3F0 / +0x3F4 = 1):
+  code 2 → action 2 with counter 20 (0x54810), code 1 → action 3 with counter 20 (0x54AF0). Fei-Yen: 2 → 6 (0x5BCFC),
+  1 → 5 (0x5BFCC). All: 14 → action 10 with +0x174 = +0x182. R stand/walk routines test 13 and 5 for Temjin, Raiden,
+  Belgdor, Dorkas, Apharmd, only 5 for Viper2, Fei-Yen, Bal-Bas-Bow; the L routines of all eight test 6 and 13.
+- **Other clears** of +0x180: entry to action 11 (0x380F8, 0x30F44, 0x37854, 0x37A7C, 0x382A8 → 0x38AB0), entry to
+  action 14 (0x38354 / 0x383B0 / 0x3840C), entry to action 2/3 (0x389AC), action 22 → 23 (0x30B64), 31 → 35 (0x316AC),
+  the hit code (0x34274, 0x34388), action 9 → 2/3 (0x2FB64), the consumers, and 0xCF758.
+- The melee actions 7, 12/13, 9 → 2/3 and 38/39/40 wrote no hit to the opponent in these runs; all opponent hits came
+  from projectiles.
+- **Unknown:** code 14 with +0x182 = 0 or 1 (cannot be set for Temjin: +0x408 / +0x40C = 0); codes 2/4 on machines
+  other than Temjin/Apharmd and why those two ignore them; actions 38/39/40 by real play (only poked) and what
+  0x4D930 / 0x4DC80 do in them; codes 9 and 15 not re-measured (moves.md). Runs cc3b, cc7a, cc12pa, cc13LRd diverged
+  from their twins before the input.

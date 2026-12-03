@@ -125,7 +125,7 @@ The state then goes 10 → 11 the same frame. Result sounds (0x1AB9C-0x1AC8C; no
 - States 19 (0x879F0, 1 frame → 20 at 0x885F4) and 20 (0x886F0, 178 frames in LB f8030-8208). State 20 ends when
   0x51C988 > 60 or, while it is ≤ 60, on a new start press (0x88A40-0x88A58); 0x51C988's meaning is **unknown**. It
   then sets 12 with timer 1 (setting 0 or 1) or 0xB4 (0x88AEC-0x88B50) and copies the saved objects back only when
-  0x51C988 < 0 (0x88AA0-0x88AD8). That 19/20 is a replay of the stored objects is suggested by the copies but **not viewed**.
+  0x51C988 < 0 (0x88AA0-0x88AD8). That 19/20 is a replay of the stored objects is shown by the code and a measured re-simulation (docs/sections/replay.md), but **not viewed**.
 
 ## State 12, 0x1B380: match decision
 

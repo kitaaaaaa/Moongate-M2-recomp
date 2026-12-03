@@ -162,7 +162,7 @@ Handler (obj+4) set by 0x28160 from the control kind g2:
 | +0x154 | f32 | floor height at the new position | 0x70320 |
 | +0x170 | 2 | shot state (corrected, docs/sections/weapons.md): 1 with action 0 (0x38660); 2 right shot (0x388A0), 3 left shot (0x38A5C), 2/3/6 on entering action 14 (0x38344/0x383A0/0x383FC); 4 = left shot queued behind a right shot (0x4B51C, measured sh4b), 5 = right shot queued behind a left shot (0x4B940, measured sh5a); the stand/walk handlers call the per-machine shot routine (param +0x3A8..+0x3C4) for it and use speeds +0x554..+0x568 while it is 2..5 | 0x30750, 0x37E10 |
 | +0x172 | 2 | action id (table 0x33190) | measured |
-| +0x174,+0x176 | 2 | dash speed selectors (see dash) — meaning **unknown** | 0x31704 |
+| +0x174,+0x176 | 2 | in a dash: +0x174 = shot/jump request (1 R, 2 L, 3 both, 16 outward), +0x176 = direction class (0 fwd, 1 back, 2 left, 3 right); other uses elsewhere (docs/sections/moves.md "Dash selectors") | 0x31704 |
 | +0x17A | 2 | animation frame counter | 0x30650 |
 | +0x184 | s16 | base yaw (65536 = full turn) | 0x366B0 |
 | +0x186 | s16 | twist | 0x36500 |
@@ -282,7 +282,7 @@ Fei-Yen, Apharmd, Balbas, id8, id9). Reader functions from run `tour` (work/runs
 | +0x614 | jump initial vy | 1.8 | 0x30A60 |
 | +0x61C | fall-phase vy reference | 1.8 | 0x30CF0 |
 | +0x62C | gravity per frame | 0.03 | 0x30CF0, 0x37720 |
-| +0x658/+0x65C/+0x660 | jump/dash-start frame counts (**unknown** which is which) | 15 / 5 / 70 | 0x30A60, 0x31A70 |
+| +0x658/+0x65C/+0x660 | added to obj+0x4E on a dash / on a jump, cap (not frame counts; docs/sections/moves.md "Dash selectors") | 15 / 5 / 70 | 0x3717C, 0x30B90 |
 | +0x670 | added speed in action 18 | 1.2 | 0x3681C |
 
 ## Sound commands (main board → sound board)
@@ -721,6 +721,7 @@ the last; 3 copro routine names of the last batch stay in copro_cmds.md, since t
 | [special_shots.md](sections/special_shots.md) | per-machine routine slots, request codes 1-15, Temjin's special shots | 64 |
 | [damage_detail.md](sections/damage_detail.md) | hit reactions, fall pre-actions, damage pools | 62 |
 | [animation_data.md](sections/animation_data.md) | animation records and move durations, draw functions 0x8E970 / 0x8EBF0 | 64 |
+| [replay.md](sections/replay.md) | KO replay: 120-frame record in state 10, states 21, 19, 20, camera mode choice | 12 / 5 |
 | [docs/c/](c/) | annotated C: robot.h, controls.c, robot_move.c, actions.c (not compiled) | 160 (robot.h; others in their headers) |
 
 The corrections the sections made to this file have been applied above. They concern obj+0x170 (shot state, not
@@ -785,3 +786,7 @@ reproducibility.
 - 2026-12-03: WARNING screen now freezes the last 3D frame (user's choice).
 - 2026-12-03: notes table rows brought in line with the sections (control kinds 3/4, action 41, obj+0x02, the idle
   fight's end). obj+0x170 = 4 and 5 measured (runs sh4b/sh4c/sh5a): the second shot queued behind the first (weapons.md).
+- 2026-12-03: workflow wf_b54b3ba9-3ab (5 investigators, 5 independent checkers; 62 claims, 53 confirmed as
+  stated, 9 corrected and written in corrected form). New: replay.md (states 19/20 are the KO replay); weapons.md
+  "Right-shot refire" and "Request codes"; moves.md "Dash selectors" (+0x658/+0x65C/+0x660 are obj+0x4E pre-loads,
+  not frame counts); link.md "Hit request fields" (+0x3E..+0x46, +0x19A over the link).

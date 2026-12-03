@@ -205,3 +205,49 @@ act37_jump_from_20, act28_after_27_wall.
 - Actions 3, 26, 30, 38, 39, 40, 41 not reached in runs (need close range at wake-up, a single big hit in the air,
   Dorkas, or a robot at 0 health).
 - Run nondeterminism (Measurement caveat) — cause **unknown**.
+
+## Dash selectors obj+0x174 / +0x176 and the obj+0x4E pre-load (workflow wf_b54b3ba9-3ab, runs ds*, checked)
+
+Runs (tools/run2.sh via work/scratch/dash/t.sh, Temjin): dsfwd `2450-2470:in1=dd,in2=dd`, dsback `ed`, dsleft `7d`,
+dsright `bd`, dsjump `2450-2453:in1=7f,in2=bf`, dswalk `2450-2490:in1=df,in2=df;2458-2470:in1=dd,in2=dd`, dsshotr2
+`...;2462-2475:in1=dd,in2=dc`, dssider2 `...bd/bc`, and poked caps dscap36/38/3a, dsjcap41/42/43.
+
+- **param +0x658 / +0x65C / +0x660 are not frame counts** (notes.md said so). They pre-load the accumulated small-hit
+  damage obj+0x4E: on every dash entry, if obj+0x4E + param[0x658] < param[0x660] then obj+0x4E += param[0x658]; on
+  every jump entry the same with param[0x65C]. Temjin: 15 (dash), 5 (jump), cap 70. Dash entries: 0x3715C-0x3717C
+  (0 → 31), 0x37648-0x3766C (17 → 31), 0x38068-0x3808C (1 → 31), 0x38738-0x3875C (2..10 → 31), 0x31BD0-0x31BF4
+  (34 → 31), 0x31FB8-0x31FDC (36 → 31), 0x32C88-0x32CAC (20 → 36). Jump entries: 0x30B6C-0x30B90 (22 → 23),
+  0x31C3C-0x31C60 (35), 0x320DC-0x32100 (37). No other readers.
+- Measured: dsfwd f2450 obj+0x4E = 15 (0x3717C), then −1 per frame (0x34548) to 0 at f2464; dswalk f2481 15 (0x31BF4);
+  dsjump f2453 5 (0x30B90). The cap is strict: poked 53 + 15 → 68 written; 55 + 15 = 70 → no write; jump 63 → 68,
+  64 → 69, 65 + 5 = 70 → no write.
+- So dashes and jumps bring a later small hit closer to action 19 (obj+0x4E ≥ param[0x654], 0x34228; Temjin 260).
+  This follows from the code; no run combined a dash with a hit.
+- The jump-crouch and dash-phase durations come from animation lengths (act22 0x30B2C-0x30B4C, act34 0x31B60-0x31B84,
+  act31 0x31594-0x315B4). dsjump: action 22 f2450-2453. dsfwd: phase +0x17E 1 at f2459, 2 at f2481, 3 at f2503, 4 at
+  f2525, action 0 at f2549.
+- **+0x176 at dash entry = direction class** = obj+0x188 = table 0x18260[dash latch +0x137] (u16: 0,1,0,2,1,0,3,1).
+  The latch also gives a yaw offset 0x18270[latch] (0, 0x8000, 0x2000, 0x4000, 0x6000, −0x2000, −0x4000, −0x6000),
+  added to +0x184 and stored to +0x3C. +0x186 = 0x18280[latch] >> 1 in the stand path (0x3712C), the 16 path (0x374A4)
+  and the action 1 / 2..10 paths (0x3803C, 0x3870C); 0 in the 15 path (0x3732C), the 17 path (0x3761C) and 20 → 36
+  (0x32C60). Writers: 0x370E8, 0x37300, 0x37460, 0x375F0, 0x37FF8, 0x386C8; 20 → 36 (0x32C34) uses 0x18260[+0x136]
+  after a 0x18290 value stored at 0x32C20 that is overwritten at once.
+- Measured mapping: forward (latch 0) → +0x176 = 0, speed +0x570 (3.2); back (1) → 1, +0x574 (2.0); left (3) → 2 and
+  right (6) → 3, +0x56C (3.5) (latch write 0x27554, +0x176 0x370E8, speed 0x31814 / 0x31830 / 0x31844). Side dashes
+  end through action 32 at f2541 (0x36E34), then 0 at f2565; forward/back end with action 0 at f2549 (0x316CC).
+- **+0x174 in a dash = shot/jump request.** Every dash entry stores 0 (0x37130, 0x37330, 0x374A8, 0x37620, 0x38040,
+  0x38710, 0x32C64). During 34, and during 31 while +0x17E ≤ 3, it becomes 3 (both-shot timer 0xFF with 0x1DF bit0),
+  1 (right timer 0xFF with 0x1DE bit0), 2 (left, 0x1DD bit0) or 16 (outward timer 0xFF), in that order (0x31568 /
+  0x31590, 0x31B5C, 0x31F44). In action 33 +0x174 is an animation-done flag (1 at 0x31A24, 0 at 0x31A64). Measured
+  dsshotr2: right timer 0xFF at f2464, +0x174 = 1 (0x31590), speed 2.74 = +0x57C (0x31720); dssider2: +0x174 = 1 with
+  +0x176 = 3 → 2.7 = +0x578 (0x31750); both ended with action 0 from Temjin's param+0x3CC routine (0x4E868) at f2555.
+  This confirms the table in notes.md: rows +0x174, columns +0x176.
+- Dash from walk goes through action 34 (23 frames, 0x372E8 / 0x37448) before 31; from stand, 17 and actions 1 / 2..10
+  straight to 31 (0x370D0, 0x375D8, 0x37FE0, 0x386B0). dswalk: 34 at f2458, 31 at f2481 with phase 1.
+- Other writers of +0x174 / +0x176: hit side 0..3 from 0x182C8 (0x34320); +0x174 = damage > 500 (0x34354, action
+  19); 0x4B3B0 (0x4B4C8), 0x4B5C0 (0x4B6F4), 0x4B7F0 (0x4B964) set action 9 with +0x176 = −1 and +0x174 = +0x182;
+  0x4B980 sets action 9 with +0x176 = +0x188 (0x4BA78-0x4BA7C); 0x27D40 copies both from the link block; 0x4BD80
+  stores 1 or 0 to +0x176 (0x4BDB4 / 0x4BDBC); other machines' routines (0x4F010..0x66B30) store non-zero values.
+- **Unknown:** the lever inputs for latch values 2, 4, 5, 7 (diagonals; only from the tables); the full stick-code →
+  class switch in 0x25C50 (0x27330-0x274D0); the +0x174 = 2 / 3 rows and the +0x176 = 1 column with a shot; why side
+  dashes end through action 32; 0x18348 in pre_act31; the dead 0x18290 value.

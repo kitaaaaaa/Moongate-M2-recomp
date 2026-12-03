@@ -236,7 +236,8 @@ Other values stored to 0x5032F4 (value from the instruction before each store; m
 The player's own board (0x27970) also takes, from the partner's +0x530 block (the partner's robot-1 fields), obj+0x3E,
 +0x40, +0x42, +0x44, +0x46, +0x48, +0x4A, +0x4C, +0x50, when 0x503A7C != 0, own obj+0x02 == 0 and partner +0x53A
 (its robot-1 +0x48) != 0 (0x27970-0x27A00). After sending, the partner's 0x278C8 clears its robot-1 +0x4A, +0x4C
-and sets +0x46 = 0xFFFF (0x2794C-0x27958) in versus. What +0x3E..+0x50 hold is **unknown**.
+and sets +0x46 = 0xFFFF (0x2794C-0x27958) in versus. What +0x3E..+0x46 hold is in "Hit request fields" below
+(+0x48..+0x50 are the hit fields of damage.md).
 
 **Kind 4, 0x27FE0**: 0x37E10, 0x33440, 0x24280 (no link data). Set for both robots by 0xD1450, 0xD1940, 0xD1EB0,
 0xD26E0 (called from 0xD31A0, attract state 11). Measured run linkk4: 0x503AD4 and 0x5040D4 = 0x27FE0 at f11531
@@ -266,3 +267,50 @@ and sets +0x46 = 0xFFFF (0x2794C-0x27958) in versus. What +0x3E..+0x50 hold is *
 - obj+0x02 and obj+0x3E..+0x50 meanings; block +0x000, +0x00A, +0x014..+0x020 consumers; meanings of most status
   values; what I/O register 4 (0x1C00008) drives; meanings of link registers 0x1A10000, 0x1A10012/14 and CN/FG values.
 - The 0x503A04 == 2 paths (multi-node indexing by FG bit 0) have no store of 2 in the program.
+
+## Hit request fields obj+0x3E..+0x46 and event obj+0x19A over the link (workflow wf_b54b3ba9-3ab, runs lf*, checked)
+
+Runs: lf1 (`2510-2514:in1=fe,in2=fe`), lf2 (`2450-2650:in1=bf,in2=bf`), versus lfvs1 (tools/runvs.sh with the
+master/slave backups, shots every 70 frames from f4410). Static scans in work/scratch/linkfld/.
+
+- **+0x3E..+0x46** (five s16) are a pending request to add a pool-0x51AD10 record: +0x3E/+0x40/+0x42 an integer point,
+  +0x44 an integer value, +0x46 the record type; +0x46 = −1 means nothing pending. Writers: init 0x28160 (0, and
+  +0x46 = −1, 0x282C0-0x282D4); the kind-16 hit in 0xDFCB0 on the target (0xE29D4-0xE29F4: ints of the floats at
+  0x577570/74/78, +0x44 = int(attacker +0x1B8), +0x46 = attacker +0x1BC); the hit code sets +0x46 = −1 on every applied
+  hit (0x34514); in versus 0x278C8 on robot 1 (+0x46 = −1, clears +0x4A / +0x4C, 0x2794C-0x27958); 0x27970 copies the
+  partner's block into robot 0 (0x279A0-0x279D0).
+- Readers: 0x278C8 (robot 1's +0x3E..+0x50 to the send block 0x503820..0x503830), 0x28848 (init), and the hit code
+  0x344A4-0x3450C, which calls 0x3F900((float)+0x3E, +0x40, +0x42, +0x44, +0x46) only in versus (0x503A7C != 0), with
+  +0x46 bit 15 clear and obj+2 != 1. In 1-player they are never used apart from the copy.
+- 0xDFCB0 adds its own record with a different point (fp+0x44..+0x4C) right after the stores (0xE2A08-0xE2A24); the
+  coordinate frame of either point is **unknown**. lf1 f2542: 0x577570 = (−12.25, 0.491, −31.97) → ints (−12, 0, −31);
+  the local record (−17.98, 0.491, −11.29), value 0.9, type 16.
+- **Versus, measured (lfvs1):** master f4437 hit on robot 1: +0x3E..+0x4C = −12/16/54/0/16/10/350/16, local record
+  (−26.28, 16.32, 73.01) value 0.9; sent at 0x503820.. the same frame. Slave f4463: 0x27970 copies it into robot 0, the
+  hit code applies d = 350 (1000 → 650, 0x34470) and calls 0x3F900 → record (−12.0, 16.0, 54.0), value 0.0 (the value
+  is int-truncated), type 16; then +0x46 = −1. Second hit master f4647 → slave f4673, 650 → 300.
+- Each hit was applied once on the receiver: 0xBEF30 clears robot 1's +0x48 every frame, so the next block has
+  0x502A28 = 0x0000FFFF and 0x27970's test (0x2798C, 0x502A2A != 0) fails. The master never applies hits to its robot
+  1 because robot 1 has obj+0x30 = 3 in versus and 0x33440 skips the whole hit block then (0x33EB0-0x33EB4 → 0x34588).
+- **obj+0x19A** is a one-frame event index into the per-machine table *(obj+0x70)+0x30 (12-byte records: kind, part
+  index i, pointer p; damage_detail.md section 7). Kinds 0 / −2 set obj+0xDA[i], kinds 1 / −1 set obj+0xB6[i]; these
+  are per-part model selectors passed as g3 to the part drawers (0x34A5C / 0x34AA0 / 0x34AD8 → 0x8E970;
+  0x34BDC / 0x34C20 / 0x34C58 → 0x8EBF0), where a part's model entry = list word1 + 16·flag (animation_data.md). Kind 2
+  sets obj+0xB0[i]; +0xB2 picks a model entry *(*(obj+0x70))+0xC + (+0xB2 << 4), drawn at 0x34DA0-0x34E3C. lf2:
+  f5435 event 0 → (−1, 2): +0x19E = 2 (0x36218), 0x503B8A = 1 (0x36228); f5515 event 12 → (1, 8): 0x503B96 = 1;
+  f5878 event 1 → (2, 1): 0x503B82 = 1.
+- When the flag was 0 the event adds a 30-frame pool-0x51B070 record (0x40228(30, p); +2 counts down at 0x42C68;
+  0x42B50 writes p's 12-byte entry (+2 >> 1) to 0x804000/4/8) and 0x33440 adds a type-4, value-1.5 pool-0x51AD10
+  record at 0x36490 (0x3FAE0). When the flag was already > 0: type 6 and 0x3FB80. lf2 f5435: 0x51B074 = 0x2BF2294,
+  30 down to 0 at f5464.
+- **obj+0x19E** = the part index of a kind −1 / −2 event (the max/3 health entry 0 of every table). Temjin's 0x693A0
+  (param+0x434) then writes obj+0xB6[+0x19E] = 2 + (frame & 3) every frame while +0x19E != 0 (lf2: 1264 frames,
+  f5436-6699). Other writers: init 0x28438, the link copy 0x27ECC.
+- **Link:** the sender's 0x27970 copies +0x19A to 0x5033D2 and sets it to −1 (0x27C10 / 0x27C18), and +0x19E to
+  0x5033D6 (0x27C1C). The receiver's 0x27D40 copies block +0xBA into robot 1 +0x19A (0x27EC4) and block +0xBE into
+  +0x19E (0x27ECC); robot 1's 0x33440 consumes the event and sets −1 (0x35B8C). The part-flag arrays are not in the
+  block. lfvs1: slave f4543 event 3 → master f4522 (boards are not frame-locked); slave f4673 event 0 → master f4652
+  +0x19E = 2.
+- **Unknown:** what the records and model changes look like on screen; 0x3FB80; other machines' use of +0x19E;
+  whether the link always delivers exactly once (2 hits and 3 events checked); shot-slot hits in versus; the cause of
+  the run differences (lf1b had no hit at f2542, lf2b no CPU hit at all).

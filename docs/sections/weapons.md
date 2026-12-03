@@ -82,7 +82,7 @@ latch with obj+0x170 == 2 → obj+0x180 = 5 at 0x38A48; R latch with obj+0x170 =
 0x38A5C requires obj+0x170 == 1, and 0x4B8F8 sets it back to 1 at f2494.
 
 **obj+0x170** is therefore the shot state. 2 = right shot and 3 = left shot are set here. 5 is set by 0x4B940; 6 is set at
-0x383FC (action 14 path); 4 is **unknown**. This replaces the "walk variant" reading in notes.md: the stand handler
+0x383FC (action 14 path); 4 = a left shot queued behind a right shot (below, runs sh4b/sh4c). This replaces the "walk variant" reading in notes.md: the stand handler
 (0x301B0) and the walk handler (0x30750) call the per-machine routine for the current shot state:
 
 | obj+0x170 | in stand (0x301B0) | in walk (0x30750) | Temjin routine | sets |
@@ -90,7 +90,22 @@ latch with obj+0x170 == 2 → obj+0x180 = 5 at 0x38A48; R latch with obj+0x170 =
 | 2 | +0x3A8 | +0x3AC | 0x4B3B0 / 0x4B5C0 | obj+0x1AB (0x4B470 / 0x4B69C) |
 | 3 | +0x3B0 | +0x3B4 | 0x4B7F0 / 0x4B980 | obj+0x1AC (0x4B928 / 0x4B9D8) |
 | 4 | +0x3C0 | +0x3C4 | 0x4BAA0 / 0x4BB50 | obj+0x1AC (0x4BAD8 / 0x4BBA8) |
-| 5 | +0x3B8 | +0x3BC | 0x4BC20 / 0x4BCC0 | **not read** |
+| 5 | +0x3B8 | +0x3BC | 0x4BC20 / 0x4BCC0 | obj+0x170 = 2 (0x4BC90, run sh5a) |
+
+**Shot states 4 and 5, measured (Temjin, machine 0, standing; M2_WW on 0x503C40-0x503C54 and the fire flags 0x503C7B-D):**
+
+| run | input | +0x170 writes | fire flags |
+|---|---|---|---|
+| sh4c | right shot f2450-2455 | 2 at f2452 (0x388A0); 1 at f2514 (0x4B594) | +0x1AB at f2461 (0x4B470) |
+| sh4b | right shot f2450-2455, left shot f2465-2470 | 2 at f2452; +0x180 = 5 at f2467 (0x38A48, left press while 2); 4 at f2505 (0x4B51C, end of the right-shot routine with +0x180 == 5, which clears +0x180); 3 at f2526 (0x4BB28); 1 at f2539 (0x4B8F8) | +0x1AB at f2461, +0x1AC at f2522 (0x4BAD8) |
+
+So state 4 runs the left shot (routine +0x3C0, 0x4BAA0) after the right shot: the right shot ends at f2505 instead
+of f2514, the left fire flag is set 17 frames into state 4, and the left-shot routine finishes it (state 3, then 1).
+| sh5a | left shot f2450-2455, right shot f2465-2470 | 3 at f2452 (0x38A5C); +0x180 = 6 at f2467 (0x3888C, right press while 3); 5 at f2479 (0x4B940, left-shot counter 28 with +0x180 == 6, clears +0x180); 2 at f2492 (0x4BC90); 1 at f2591 (0x4B594) | +0x1AC at f2477 (0x4B928), +0x1AB at f2493 and again at f2538 (both 0x4B470) |
+
+State 5 is the mirror case: a right shot queued behind a left shot. The routine for state 5 (+0x3B8, 0x4BC20) sets
+state 2 after 13 frames and the right-shot routine then runs. Why the right fire flag was set twice in sh5a (once in
+sh4c) is **not established**. Machines other than Temjin were not measured.
 
 Other callers: action 1 (0x30560) calls +0x3C8 (Temjin 0x4C230, which sets obj+0x1AD at 0x4C448). Actions 2/3/4
 (0x2F080/0x2F1C0/0x2F320) call +0x3E4/+0x3E8/+0x3EC. Action 14 (0x30090) calls +0x424/+0x428/+0x42C (Temjin
@@ -333,7 +348,7 @@ call sites differ (0xBF394, 0xBF878):
 - Copro commands 37, 56, 63, 69, 70 and 71: arguments are listed above. Their SHARC handlers are **not decoded**.
 - 0x2BE7490 (end-state hit radius by age) is outside work/prog.bin: values **unknown**.
 - Purpose of the second kind handler (0xBF910, "HAND_PUT") is **unknown**. Kind 1's is 0xA0090.
-- obj+0x170 values 4 and 5 and the obj+0x180 codes (1..6, 10..14) and obj+0x182 codes (0..3) are **unknown**. Actions 2/3/4 and 14 (close-range
+- The obj+0x180 codes 1..4 and 10..14 (5 and 6 are measured above) and obj+0x182 codes (0..3) are **unknown**. Actions 2/3/4 and 14 (close-range
   and action-14 shots) were not measured.
 - Kinds 2-6 and 8-12/14-18 (dash, air and action-14 shots) were not measured. Other machines' kinds were not read.
 - obj+0x13B and obj+0x13C (used in the 0x37E10 action-14/jump paths) were not traced.

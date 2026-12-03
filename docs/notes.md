@@ -112,8 +112,8 @@ Handler (obj+4) set by 0x28160 from the control kind g2:
 |---|---|---|
 | 0 | 0x27970 (0x280B0 if machine 9) | this board's player (obj 0x503AD0) |
 | 1 | 0x28000 (0x280B0 if machine 9), then 0x769C0 | CPU opponent (obj 0x5040D0, stage 1) |
-| 3 | 0x27D40 | **unknown** (used for obj 0x5040D0 when 0x503A04 != 0, a link role) |
-| 4 | 0x27FE0 | **unknown** |
+| 3 | 0x27D40 | robot 1 in linked versus on both boards, driven from the partner's block 0x502518.. (docs/sections/link.md "Remote robot") |
+| 4 | 0x27FE0 | both robots in attract state 11/12 (0x37E10, 0x33440, 0x24280; run linkk4, docs/sections/link.md) |
 
 0x27970 (player): if 0x503A7C != 0 and obj+2 == 0 and 0x502A2A != 0, copies 0x502A20.. into obj+0x3E..+0x50
 (**unknown** purpose); calls 0x37E10 (input -> controls, via 0x25C50, or 0x25BA8 when 0x503A60 == 0), then 0x33440
@@ -126,7 +126,7 @@ Handler (obj+4) set by 0x28160 from the control kind g2:
 | offset | size | meaning | source |
 |---|---|---|---|
 | +0x00 | 2 | 0 at init | 0x2816C |
-| +0x02 | 2 | 1 at init | 0x28174 |
+| +0x02 | 2 | 1 at init; 2 on KO (0x34554), 3 75 frames after the KO (0x33EAC, run damage5; docs/sections/damage.md); other meaning **unknown** | 0x28174 |
 | +0x04 | 4 | per-frame handler | 0x28160 |
 | +0x14,+0x18,+0x1C | f32 x3 | position (x, y, z): y oscillates 10.5..11.18 standing, z grows when both sticks are pushed up (run fw2) | measured |
 | +0x20..+0x28 | f32 x3 | a second point, about (x-0.4, y+6, z-0.75) of the position (**unknown** what) | measured fw2 |
@@ -160,7 +160,7 @@ Handler (obj+4) set by 0x28160 from the control kind g2:
 | +0x102 | s16 | stick heading (copro cmd 10, sector codes 0x2000/0x4000/0x6000) | 0x25C50 |
 | +0x10A | s16 | turn rate = turn input × param (+0x50C..+0x520) | 0x26B74-0x26D20 |
 | +0x154 | f32 | floor height at the new position | 0x70320 |
-| +0x170 | 2 | shot state (corrected, docs/sections/weapons.md): 1 with action 0 (0x38660); 2 right shot (0x388A0), 3 left shot (0x38A5C), 2/3/6 on entering action 14 (0x38344/0x383A0/0x383FC); 5 set by 0x4B940; the stand/walk handlers call the per-machine shot routine (param +0x3A8..+0x3C4) for it and use speeds +0x554..+0x568 while it is 2..5; value 4 **unknown** | 0x30750, 0x37E10 |
+| +0x170 | 2 | shot state (corrected, docs/sections/weapons.md): 1 with action 0 (0x38660); 2 right shot (0x388A0), 3 left shot (0x38A5C), 2/3/6 on entering action 14 (0x38344/0x383A0/0x383FC); 4 = left shot queued behind a right shot (0x4B51C, measured sh4b), 5 = right shot queued behind a left shot (0x4B940, measured sh5a); the stand/walk handlers call the per-machine shot routine (param +0x3A8..+0x3C4) for it and use speeds +0x554..+0x568 while it is 2..5 | 0x30750, 0x37E10 |
 | +0x172 | 2 | action id (table 0x33190) | measured |
 | +0x174,+0x176 | 2 | dash speed selectors (see dash) — meaning **unknown** | 0x31704 |
 | +0x17A | 2 | animation frame counter | 0x30650 |
@@ -238,7 +238,7 @@ active-low IN1/IN2: df up, ef down, 7f left, bf right, low bit 1 = turbo, low bi
 | 32 | 0x31850 | dash end |
 | 33 | 0x31970 | reads +0x540 |
 | 34 | 0x31A70 | dash start; +0x570, +0x658, +0x660 |
-| 41 | 0x33110 | **unknown** |
+| 41 | 0x33110 | entered on KO (0x34554-0x34584, run damage5 f15078) and by state 11 for the round loser (0x1B1B8); calls per-machine param[0x440] (docs/sections/damage.md) |
 
 Other handlers are in the table at 0x33190; behaviour **unknown** until measured. Left or right shot alone did not
 change the action. L stick back + R stick forward (turn) gave no action change.
@@ -423,8 +423,9 @@ Written each frame by 0xDE1A0 (and 0xDD940 / 0xDDC10), run cam1. At the dump fra
 | 15 → 25 → 26 → 16 | f7889-7892 | 0x1B870, 0xE5360, 0x1B890, 0x1B8E0 | |
 | mode 1 / state 0 | f8222 | | back to attract, set at 0x1B924 / 0x1B92C |
 
-- With no player input the game ran one fight (state 10) and then returned to attract. Whether that fight ended on
-  time or on damage, and what states 11-16 show (results, continue, game over), is **not established**.
+- With no player input the game ran one fight (state 10) and then returned to attract. That fight ended on time
+  (f6717, 0x503A14 = 4320 frames, player 439/1000 vs 1000/1000, a loss); states 11-16 (round count, match
+  decision, continue, game over) are in docs/sections/stages.md.
 - The functions with the strings "TODAY'S  BEST  PILOTS", "99'99"99" and "WINS"/"LOSSES" are in the 0xE4xxx-0xE5xxx
   range (work/funcs_raw.tsv), the area of states 13/14 (attract) and 25.
 - Health (run hp1, snapshots f2400/4000/5500/6700): **obj+0x1D0** and **obj+0x1D2** = 1000 at the start of the fight
@@ -782,3 +783,5 @@ reproducibility.
   Linked versus explained and made repeatable (runs vs6-vs9, "Linked versus").
 - 2026-12-03: penalty WARNING screen (state 27) examined with a poked run ("Penalty WARNING screen"); M2_POKE added.
 - 2026-12-03: WARNING screen now freezes the last 3D frame (user's choice).
+- 2026-12-03: notes table rows brought in line with the sections (control kinds 3/4, action 41, obj+0x02, the idle
+  fight's end). obj+0x170 = 4 and 5 measured (runs sh4b/sh4c/sh5a): the second shot queued behind the first (weapons.md).

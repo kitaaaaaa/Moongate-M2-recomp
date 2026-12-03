@@ -1,0 +1,9 @@
+# ROM data, ROM-derived binaries, generated code, builds and run outputs stay local
+work/
+mbuild/work/
+*.bin
+*.exe
+*.dll
+*.pdb
+*.o
+__pycache__/

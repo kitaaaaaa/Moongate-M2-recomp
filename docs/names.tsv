@@ -1,0 +1,76 @@
+# addr	name	purpose	source (hand-written; established facts only)
+002d60	input_frame	per-frame input read wrapper (calls 0x2DA0 when 0x5023E0 != 0)	0x189C0 call; docs/notes.md Inputs
+002da0	input_decode	I/O chip read -> 0x50249C pressed / 0x5024A4 new / 0x5024A8 released, analog averaging	code 0x2DA0
+018600	main	main loop: init then mode dispatch through table 0x18590 (mode = 0x5039F4 & 15)	code 0x18600-0x18720
+018870	board_setup	board type detection (MODEL2 / BCRX / Original strings via 0x2730)	code
+018920	link_setup	link role from backup 0x1D00028, link-board check 0xC64A0	code
+0189c0	frame_end	end of frame: wait 0x299F8 then input 0x2D60	code
+018560	mode2	calls 0x1CC58, sets game state 0, mode += 1	code
+019090	mode4_game	game mode: dispatches game state 0x503A00 through table 0x18A10	code
+018b10	gs0_wait_start	game state 0 (wait for start)	table 0x18A10
+018cb0	gs1	game state 1	table 0x18A10
+018f40	gs2	game state 2	table 0x18A10
+0cf2a0	gs3	game state 3 (entered 1 frame after start, run idA)	table 0x18A10; run idA
+0cf520	gs4	game state 4	table 0x18A10; run idA
+019570	gs5	game state 5	table 0x18A10
+0195d0	gs6	game state 6	table 0x18A10
+019740	gs7	game state 7	table 0x18A10
+019b40	gs8_robot_setup	game state 8: robot set-up (machine ids 0x503A98/0x503A9C, calls 0x28160)	code 0x19C30
+01a190	gs9	game state 9	table 0x18A10
+01a3b0	gs10_fight	game state 10: the fight frame (calls both robot handlers at 0x1AD14 / 0x1AD58)	code; run idA
+0d4d70	print_machine_name	prints the machine name 0xD4AA0 + id*15	code 0xD5180
+025c50	robot_controls_player	player stick/button input -> obj+0xF4.. controls, hold counters, turn rate, dash heat	code; run tour
+025ba8	robot_controls_alt	controls path used when 0x503A60 == 0	code 0x37E10
+027970	robot_handler_player	per-frame handler for the local player's robot (0x37E10, 0x33440, link copy)	code; run idA
+028000	robot_handler_cpu	per-frame handler for a CPU robot (0x37E10, 0x33440, 0x24280)	code; run idA
+027d40	robot_handler_kind3	robot handler for control kind 3 (purpose unknown)	code 0x28160
+027fe0	robot_handler_kind4	robot handler for control kind 4 (purpose unknown)	code 0x28160
+0280b0	robot_handler_m9	robot handler used when machine id is 9	code 0x28160
+028160	robot_init	initialise a robot object (g0 obj, g1 opponent, g2 control kind, g3 machine, ...)	code
+037e10	robot_input	calls the controls routine (0x25C50 or 0x25BA8)	code
+033440	robot_move	movement / physics: opponent distance & angle, action dispatch, velocity, integration	code; run tour
+070230	floor_height	floor height at (x, z)	code 0x28160
+070320	floor_query	floor height at a new position (wall / fall tests)	code 0x33440
+0df5d0	robot_clear_vel	zeroes vx/vz each frame	run tour
+0301b0	act00_stand	action 0: stand	table 0x33190; run tour
+030560	act01_centre_weapon	action 1: centre weapon, 60 frames	table 0x33190; run tour
+030650	act15_walk_start	action 15: walk start	table 0x33190; run tour188
+030750	act16_walk	action 16: walk	table 0x33190; run tour188
+030980	act17_walk_stop	action 17: walk stop	table 0x33190; run tour188
+032540	act18	action 18 (seen after diagonal walk start)	table 0x33190; run tour188
+030a60	act22_jump_crouch	action 22: jump crouch	table 0x33190; run tour
+030bb0	act23_rise	action 23: rising	table 0x33190; run tour
+030cf0	act24_fall	action 24: falling	table 0x33190; run tour
+030e60	act25_land	action 25: landing	table 0x33190; run tour
+031290	act31_dash	action 31: dash	table 0x33190; run tour
+031850	act32_dash_end	action 32: dash end	table 0x33190; run tour
+031970	act33	action 33 (behaviour unknown)	table 0x33190
+031a70	act34_dash_start	action 34: dash start	table 0x33190
+033110	act41	action 41 (behaviour unknown)	table 0x33190
+0c64a0	link_check	link board check ("THERE IS NO COMMUNICATION BOARD!")	string ref
+001380	frame_irq_work	per-frame routine (from 0x1908): sound UART send, coin routine 0x3540, running-time counter	code; run snd2
+02b068	snd_queue_space	sound ring free-space check	code
+02b0b8	snd_queue_put	put one byte in the sound ring 0x51AA80	code
+02b0f0	sound_cmd	queue a sound command: 0xAE, hi, lo (0xFF alone for code 0xFF)	code; run snd1
+02b4b0	snd_queue_reset	reset the sound ring	code
+003540	coin_update	coin inputs, debounce, backup coin/credit words	code; run cn1
+02c310	attract_coin_exit	coin sound then game state +1 (attract)	code; run cn1
+02c610	mode1_attract	mode 1 (attract) entry of table 0x18590	table 0x18590
+0de1a0	camera_update	per-frame camera: eye 0x504B98, look-at 0x504BB4 (robot x, 18, z)	run cam1
+0f4b40	mode5_test_enter	test mode entry: draws the menu, mode +1	code; table 0x18590
+0f4c20	mode6_test_menu	test menu loop	table 0x18590
+0ebca0	test_menu_draw	draws TEST MENU and its items	strings
+0ede60	test_memory	MEMORY TEST	table 0xF4B00
+0edf60	test_tgp	T.G.P. TEST	table 0xF4B04
+0ee200	test_input	INPUT TEST	table 0xF4B08
+0ee670	test_output	OUTPUT TEST	table 0xF4B0C
+0f1110	test_sound	SOUND TEST	table 0xF4B10
+0f15c0	test_crt	C.R.T. TEST	table 0xF4B14
+0f28d0	test_game_assign	GAME ASSIGNMENTS	table 0xF4B18
+0f1b50	game_assign_draw	draws the game assignment settings (backup 0x1D00016..0x1D00028)	code
+0f3a60	test_coin_assign	COIN ASSIGNMENTS	table 0xF4B1C
+0f3fe0	test_bookkeeping	BOOKKEEPING (backup 0x1D0003C..0x1D000A0)	code
+0f46f0	test_backup_clear	BACKUP DATA CLEAR	table 0xF4B24
+0f4890	test_exit	EXIT	table 0xF4B28
+02eb00	attract_demo_fight	attract state 7: runs the fight routines (demo)	code; run flow1
+0d31f0	attract_state12	attract state 12: calls 0xD15A0 / 0xD1A90 / 0xD1FE0 / 0xD2810 in turn	run flow1

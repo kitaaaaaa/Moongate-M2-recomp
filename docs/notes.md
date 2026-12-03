@@ -1,0 +1,492 @@
+# Arcade Virtual-On (MAME `vonu`) decompilation: running notes
+
+Every fact gives its source: a code address (instruction) or a measured run (tools/run2.sh name, frame). Anything
+not established is marked **unknown**. Earlier facts from the Gunblade TPS work are in
+J:\gunblade-tps\docs\tps-mod-notes.md (boot, link board, start path, backup RAM); they are not repeated here
+except where this project re-checked or extended them.
+
+## Project layout
+
+| path | what |
+|---|---|
+| tools/i960dis.py, i960discover.py, i960recomp.py, sharcdis.py, sharcsim.py | copies from J:\gunblade-tps\tools (VO entry points in i960discover.py) |
+| tools/funclist.py | whole-program function list -> work/funcs_raw.tsv (callers, callees, RAM refs, strings, names from docs/names.tsv) |
+| tools/xref.py | instructions whose absolute operand or branch target equals an address |
+| tools/owners.py | pc -> function; summarises a W/R access log per address or per struct offset |
+| tools/pseudoc.py | i960 -> pseudo-C lister (one statement per instruction, conditions folded) |
+| tools/run2.sh | runs two linked headless boards (both NOLINK) from mbuild/, coin 1600 + start 1700, extra script, dump |
+| mbuild/ | my copy of the VO measurement build (J:\gunblade-tps\von sources) with debug hooks, see below |
+| work/ | prog.bin, build copies, generated C, run outputs (local only, never committed) |
+
+### Measurement build hooks (mbuild/, added here; the originals in J:\gunblade-tps are untouched)
+
+- the recompiler emits `i960_dbg_pc = <addr>` per instruction (mbuild/tools/i960recomp.py);
+- `M2_WW=lo-hi,...` / `M2_RW=lo-hi,...`: every write / read in [lo,hi) logged as `W frame pc addr size value`;
+- `M2_CALLS=1`: every call logged as `C frame pc target g0 g1 g2 g3`; `M2_DBGF=f0-f1` limits both to frames f0..f1;
+- `M2_DUMPAT=f1,f2,...` (with `M2_DUMP=prefix`): work RAM dumps at those frames.
+- Runs are deterministic: two identical runs to frame 2700 gave identical work RAM (idA/idB, 2026-12-02).
+- Speed: a two-board run to frame 2700 takes about 2 s.
+
+## Program overview (discovery)
+
+2,222 functions, 160,743 instructions (~627 KB) from the boot/fault/interrupt entries plus every code pointer in ROM;
+130 switch tables; one bad decode (0x19A0BC, data). List: work/funcs_raw.tsv, documented in docs/functions.md.
+
+## Main loop and modes
+
+- 0x18600 (reached from boot): clears the state words, calls 0x185D0, 0x18870 (board setup: "MODEL2 / MODEL2 BCRX /
+  MODEL2 Original" by 0x2730), 0x18920 (link role from backup 0x1D00028, link check 0xC64A0), then loops:
+  `mode = 0x5039F4 & 15; call 0x18590[mode]` (0x18720). A zero entry sets mode 1. Each frame ends in 0x189C0
+  (wait: 0x299F8, then input read 0x2D60).
+- Mode table 0x18590: 0 0x3C40, 1 0x2C610, 2 0x18560, 3 0x18FE0, 4 0x19090, 5 0xF4B40, 6 0xF4C20, 7 0xF4970,
+  8 0x18530, 15 0x18530. Mode 4 (0x19090) is the game: it dispatches the game state 0x503A00 through 0x18A10.
+  0x18560 (mode 2) calls 0x1CC58, sets 0x503A00 = 0 and mode += 1. Test switch (0x5023F0 bit 2 or 0x5024B4 bit 0) ->
+  mode 5 with the old mode/state saved in 0x503A08/0x503A0C (0x18764-0x187A8).
+- Game state table 0x18A10 (index 0x503A00): 0 0x18B10 (wait for start), 1 0x18CB0, 2 0x18F40, 3 0xCF2A0,
+  4 0xCF520, 5 0x19570, 6 0x195D0, 7 0x19740, 8 0x19B40 (robot set-up), 9 0x1A190, 10 0x1A3B0 (the fight),
+  11 0x1AEF0, 12 0x1B380, 13 0x96540, 14 0x9A8A0, 15 0x1B870, 16 0x1B8E0, 17 0x1B940, 18 0x1B980, 19 0x879F0,
+  20 0x886F0, 21 0x876C0, 22 0xE4E90, 23 0xE5720, 24 0xE6290, 25 0xE5360, 26 0x1B890, 27 0x1B9D0, 28 0xD44A0,
+  29 0xD45A0, 30 0xD45D0, 31 0xD6AF0, 32 0xDCEF0, 33 0xDD030, 34 0xDD310.
+- Measured (run idA): coin 1600, start 1700 -> 0x503A00 = 3 (1627), 4 (1628), 5..8 (2134-2137), 9 (2278),
+  10 (2398, the fight).
+
+## Inputs (0x2DA0, called each frame by 0x189C0 -> 0x2D60 when 0x5023E0 != 0)
+
+- I/O chip 315-5649 at 0x1C00000: register n at byte (n/2)*4 + (n&1)*2 (board model). IN0 = 0x1C00002,
+  IN1 = 0x1C00004, IN2 = 0x1C00006, reg 6 = 0x1C0000C, analog = 0x1C0001E.
+- 0x502490..0x502497: the 8 analog channels, each averaged with the last value ((old + new) / 2).
+- 0x50249C = pressed bits, active high: bits 0-7 IN0, 8-15 IN1, 16-23 IN2 (`not ((IN2<<16)|(IN1<<8)|IN0)`).
+  0x5024A0 = last frame's 0x50249C, 0x5024A4 = newly pressed (pressed and not before), 0x5024A8 = released.
+- reg 6 byte -> 0x502498, 0x502499, 0x50249A. IN0 bits 6-7 read again with the control mode bit set -> 0x5024AC
+  (new presses 0x5024B4, releases 0x5024B8).
+- VO buttons (MAME von ports, confirmed by the code below): IN1 = left stick + left shot (bit 0) + left dash/turbo
+  (bit 1); IN2 = right stick + right shot + right dash; stick bits 4 down, 5 up, 6 right, 7 left. So in 0x50249C:
+  bit 8 left shot, 9 left turbo, 12-15 left stick; bit 16 right shot, 17 right turbo, 20-23 right stick.
+
+### Stick direction code (0x25D28-0x25D6C, in 0x25C50)
+
+`left = 0x3C80[(input >> 12) & 15]`, `right = 0x3CB0[(input >> 20) & 15]` (shift counts are the words at 0x3CA0 =
+12 and 0x3CD0 = 20), stored as obj+0x108 = left<<8 | right. Both tables (u16) are the same:
+
+| stick bits (left,right,up,down) | none | down | up | right | down+right | up+right | left | down+left | up+left |
+|---|---|---|---|---|---|---|---|---|---|
+| index | 0 | 1 | 2 | 4 | 5 | 6 | 8 | 9 | 10 |
+| code | 0xFF | 4 | 0 | 6 | 5 | 7 | 2 | 3 | 1 |
+
+So direction codes go 0 up, 1 up-left, 2 left, 3 down-left, 4 down, 5 down-right, 6 right, 7 up-right; 0xFF =
+centred or an impossible combination (3, 7, 11-15).
+
+## Machines
+
+- 0x503A98 = this player's machine id, 0x503A9C = the opponent's (state 8, 0x19C30 ff).
+- Parameter block per machine: 0x19270[id] (ROM): 0 0x56E0, 1 0xA4C0, 2 0xCCD0, 3 0x7AF0, 4 0xEAA0, 5 0x118F0,
+  6 0x137E0, 7 0x15730, 8 0x16920, 9 0x17A30.
+- Names: 0xD4D70 prints `0xD4AA0 + id*15` for id 0x503A98 (0xD5180-0xD5198): 0 VR.TEMJIN, 1 VR.VIPER2,
+  2 VR.BELGDOR, 3 VR.RAIDEN, 4 VR.DORKAS, 5 VR.FEI-YEN, 6 VR.APHARMD, 7 VR.BAL-BAS-BOW. Ids 8 and 9: the tables at
+  0x18170 (pointers) and 0x192A0 (16-byte names, no code reference found) continue with JAGUARANDI and Z-GRADT in
+  the same order; not tied to code yet (**unknown** whether 8 = Jaguarandi, 9 = Z-Gradt).
+
+## Robot objects
+
+Two objects of 0x600 bytes: **0x503AD0** (this board's robot) and **0x5040D0** (the opponent). Initialised by
+0x28160 (g0 obj, g1 opponent obj, g2 control kind, g3 machine id, g4 index r6, g5 colour side, g6 param block,
+g7 -> +0x8, g8 -> +0x10), called from state 8 (0x19B40/0x19C30/0x19D30) and others (see function list).
+
+Per-frame order in the fight (state 10, 0x1A3B0, measured with M2_CALLS at frame 2520 and the code at
+0x1ACD0-0x1ADEC): 0x9C6D0(obj0), 0x894B0(obj0), 0xDF5D0, 0xBEE20(obj0), 0xBE360(obj0), **obj0->handler (obj+4)**,
+0x24590(obj0), 0xDFCB0(obj0), 0x278C8(obj1), 0xBE440(obj1), **obj1->handler**, 0xDFCB0(obj1) (if 0x503A7C == 0),
+0xBF910(obj0), 0x9BF50, 0x42B50, 0xC6160, 0x70AF0(0), 0x71CB0(obj0), 0x24970, 0x88B90(obj0, obj1).
+
+Handler (obj+4) set by 0x28160 from the control kind g2:
+| g2 | handler | measured |
+|---|---|---|
+| 0 | 0x27970 (0x280B0 if machine 9) | this board's player (obj 0x503AD0) |
+| 1 | 0x28000 (0x280B0 if machine 9), then 0x769C0 | CPU opponent (obj 0x5040D0, stage 1) |
+| 3 | 0x27D40 | **unknown** (used for obj 0x5040D0 when 0x503A04 != 0, a link role) |
+| 4 | 0x27FE0 | **unknown** |
+
+0x27970 (player): if 0x503A7C != 0 and obj+2 == 0 and 0x502A2A != 0, copies 0x502A20.. into obj+0x3E..+0x50
+(**unknown** purpose); calls 0x37E10 (input -> controls, via 0x25C50, or 0x25BA8 when 0x503A60 == 0), then 0x33440
+(movement / physics), then copies the robot state into this board's link block (0x503318 = obj+0, 0x50331A = obj+2,
+0x50331C.. = obj+8..+0x1C, 0x503334 = obj+0x2C, ...) so the other cabinet can draw it.
+0x28000 (CPU): 0x37E10, 0x33440, 0x24280.
+
+### Robot object fields (established so far)
+
+| offset | size | meaning | source |
+|---|---|---|---|
+| +0x00 | 2 | 0 at init | 0x2816C |
+| +0x02 | 2 | 1 at init | 0x28174 |
+| +0x04 | 4 | per-frame handler | 0x28160 |
+| +0x14,+0x18,+0x1C | f32 x3 | position (x, y, z): y oscillates 10.5..11.18 standing, z grows when both sticks are pushed up (run fw2) | measured |
+| +0x20..+0x28 | f32 x3 | a second point, about (x-0.4, y+6, z-0.75) of the position (**unknown** what) | measured fw2 |
+| +0x30 | 2 | control kind g2 of 0x28160 (0 player, 1 CPU, ...); 0x25C50 branches on it | 0x2827C, 0x25C98 |
+| +0x64 | 4 | machine id | 0x2817C |
+| +0x68 | 4 | colour side g5 (0/1) | 0x28180 |
+| +0x6C | 4 | machine parameter block (ROM) | 0x28168 |
+| +0x70 | 4 | param block, +0x38 when g5 != 0 | 0x28364/0x28388 |
+| +0x74 | 4 | opponent object | 0x28178 |
+| +0x78 | 4 | 0x5046D0 / 0x504930 (sub-block, **unknown**) | measured |
+| +0xEC | 4 | copy of 0x50249C (pressed) each frame | 0x25C68 |
+| +0xF0 | 4 | copy of 0x5024A4 (new presses) | 0x25C7C |
+| +0x106 | 2 | previous +0x108 | 0x25C90 |
+| +0x108 | 2 | stick codes left<<8 / right (player); other kinds set it from 0x44FC0/0x88E38/0x88E88/0x73840/0xD6698 | 0x25D6C |
+| +0x114..+0x122 | 8 x s16 | left stick per-direction hold counters (see 0x25C50 notes) | 0x25F88 ff |
+| +0x124..+0x132 | 8 x s16 | right stick per-direction hold counters | 0x26108 ff |
+| +0x1D0,+0x1D8 | 2 | param[0x44C + r6*4] at init (x2/5 when 0x503AC0 == 1 for machine 8; 0x258 for other 0x503AC0) | 0x28320 |
+| +0x1D4 | 2 | +0x1D0 / 100 | 0x28350 |
+| +0x7C | f32 | horizontal distance to the opponent (copro cmd 31) | 0x33468 |
+| +0x80 | f32 | own y − opponent y | 0x33440 |
+| +0x84 | s16 | angle to the opponent (copro cmd 10) | 0x33440 |
+| +0x86 | 2 | flag: \|+0x84 − yaw\| within ±0x9FF | 0x33440 |
+| +0xA4,+0xA8 | f32 | opponent x, z | 0x33440 |
+| +0x2E | s16 | displayed yaw = 2·(+0x186) + (+0x184) | 0x36500 |
+| +0x136 | u8 | 8-way move class (table below) | 0x272B8 |
+| +0x137 | u8 | dash latch | 0x25C50 |
+| +0x138..+0x143 | u8 | button timers | 0x25C50 |
+| +0xF4 | f32 | strafe command, positive = left | 0x25C50 |
+| +0xF8 | f32 | forward command | 0x25C50 |
+| +0xFC,+0xFE,+0x100 | s16 | smoothed commands, step 0x100 per frame toward target | 0x25C50 |
+| +0x102 | s16 | stick heading (copro cmd 10, sector codes 0x2000/0x4000/0x6000) | 0x25C50 |
+| +0x10A | s16 | turn rate = turn input × param (+0x50C..+0x520) | 0x26B74-0x26D20 |
+| +0x154 | f32 | floor height at the new position | 0x70320 |
+| +0x170 | 2 | walk variant 2..5 selects a per-machine callback (param +0x3AC/+0x3B4/+0x3C4/+0x3BC) and speeds +0x554..+0x568; meaning of the values **unknown** | 0x30750 |
+| +0x172 | 2 | action id (table 0x33190) | measured |
+| +0x174,+0x176 | 2 | dash speed selectors (see dash) — meaning **unknown** | 0x31704 |
+| +0x17A | 2 | animation frame counter | 0x30650 |
+| +0x184 | s16 | base yaw (65536 = full turn) | 0x366B0 |
+| +0x186 | s16 | twist | 0x36500 |
+| +0x188 | 2 | move direction: 0 forward, 1 back, 2 left, 3 right | measured run tour188 |
+| +0x1B2 | 2 | sub-state 0..13 (switch 0x33598); 9 dash attack, 10 after it, 7 briefly at jump start | measured |
+| +0x1C4 | f32 | speed scalar, zeroed each frame at 0x34714, set by the action handler | 0x34714 |
+| +0x1C8,+0x1CC | f32 | vx, vz; zeroed each frame by 0xDF5D0 | 0xDF5D0 |
+| +0x1E0 | 2 | can-dash flag | 0x25C50 |
+| +0x1E8 | 2 | dash gauge % | 0x25C50 |
+| +0x1F0 | 2 | dash heat | 0x25C50 |
+
+Global 0x51AB14 = parameter block of the object being processed (read by every action handler).
+
+## Copro (SHARC) commands used by the robot code
+
+Write the command to the FIFO 0x884000, then the arguments, then read the result. Decoded from the SHARC code (handler
+table 0x30000, 78 entries) and checked against measured values.
+
+| cmd | handler | args | result |
+|---|---|---|---|
+| 10 | 0x20211 | a, b | FIX(atan2(b, a) × 32768/π): 16-bit angle (routine 0x20D68). (0.29261, 0.29698) → 0x204D measured |
+| 29 | 0x203CE | angle s16, s | sin(angle·π/32768)·s (0x20DC4) |
+| 30 | 0x203DC | angle s16, s | cos(angle·π/32768)·s (0x20DBE = sin(\|x\|+π/2)) |
+| 31 | 0x203EA | x1,x2,y1,y2,z1,z2 | distance, sqrt of the sum of squares (RSQRTS + Newton) |
+
+## Controls: 0x25C50 (player, via 0x37E10)
+
+- Per-direction hold counters obj+0x114 (left stick) and +0x124 (right stick), 8 × s16 indexed by direction code d.
+  Held direction: `+= param[0x4A8 + d*4]`, +1 per frame once above 0x400, clamped to 0x600. Other directions decay by
+  `param[0x4C8 + d*4]` (or `param[0x4E8 + d*4]` while some direction is held), floored at 0.
+- Per stick: forward Y = 2(c0 − c4) + √2(c1 − c3 − c5 + c7) (K = 0x3FF6A09E6665983E = √2); X likewise with −K.
+- Turn input = (Y_R − Y_L) / 6144, clamped ±1, dead zone 0.05, then sign·v² → g13. Turn rate obj+0x10A = g13 ×
+  param chosen from +0x50C..+0x520 by turbo state, the obj+0x18C flag and the angle.
+- Strafe = −(X_L + X_R)/5120 → obj+0xF4; forward = (Y_L + Y_R)/5120 → obj+0xF8. Both × 0.7 when the distance to the
+  opponent (obj+0x7C) < 70, × (0.7 + (d − 70)/100) between 70 and 100.
+- Buttons (masks at 0x3CA4/0x3CA8/0x3CD4/0x3CD8): 0x100 left shot, 0x200 left turbo, 0x10000 right shot, 0x20000
+  right turbo.
+- Move class obj+0x136 from left<<8 | right stick codes (0x272B8): 0 forward, 1 back, 2 forward-left, 3 left,
+  4 back-left, 5 forward-right, 6 right, 7 back-right, 0xFF other.
+- Dash heat: on a dash obj+0x1F0 += param[0x60C]; −1 per frame; clamped to param[0x610]. obj+0x1E0 = (heat ≤
+  param610 − param60C); obj+0x1E8 = (param610 − heat)·100 / param610.
+
+## Movement and physics (0x33440)
+
+- Velocity (0x366B0): if distance < 70, speed ×= (distance + 130)/200. With h = obj+0x184:
+  `vx += −(sin h·fwd + cos h·strafe)·speed`, `vz += (cos h·fwd − sin h·strafe)·speed`. Forward vector measured as
+  (−sin h, cos h). Dash/special actions use obj+0x3C as the direction. Action 18 adds param+0x670, action 11 adds
+  param+0x678.
+- Integration (0x36B54/0x36C74/0x36CF0): x += vx, z += vz, then floor query 0x70320: floor rise > 4.0 → blocked
+  (wall, slide along it with cmd 29/30 at angle ±0x4010); drop < −5.0 → falling; otherwise y = floor, except in
+  actions 21..28, 37, 35, 19, 29.
+- Turning measured: the obj+0x2E heading changed by up to ~0x290 per frame, then ~0xD8 per frame (Temjin, run tour).
+
+## Action table 0x33190
+
+16-byte entries {handler, f1, f2, f3}; handler called at 0x3473C. Inputs per run `tour` / `tour188` (tools/tour.txt,
+active-low IN1/IN2: df up, ef down, 7f left, bf right, low bit 1 = turbo, low bit 0 = shot).
+
+| action | handler | measured / code |
+|---|---|---|
+| 0 | 0x301B0 | stand |
+| 1 | 0x30560 | centre weapon (both shots), 60 frames |
+| 11 | — | adds param+0x678 to velocity (0x366B0) |
+| 15 | 0x30650 | walk start, 15 frames; speed by obj+0x188: fwd +0x534, back +0x538, sideways +0x530 |
+| 16 | 0x30750 | walk; speed by obj+0x188: fwd +0x540, back +0x544, sideways +0x53C (variants obj+0x170 2..5: +0x554..+0x568) |
+| 17 | 0x30980 | walk stop, 15 frames |
+| 18 | 0x32540 | after a diagonal walk start (both sticks up-left, run tour188 f3949) |
+| 22 | 0x30A60 | jump crouch, 3 frames (L stick left + R stick right); reads +0x614, +0x65C, +0x660 |
+| 23 | 0x30BB0 | rising; +0x54C |
+| 24 | 0x30CF0 | falling; +0x54C, +0x61C, gravity +0x62C |
+| 25 | 0x30E60 | landing, 19 frames |
+| 31 | 0x31290 | dash (stick + turbo), ~99 frames fwd/back, 77 frames left then 32 |
+| 32 | 0x31850 | dash end |
+| 33 | 0x31970 | reads +0x540 |
+| 34 | 0x31A70 | dash start; +0x570, +0x658, +0x660 |
+| 41 | 0x33110 | **unknown** |
+
+Other handlers are in the table at 0x33190; behaviour **unknown** until measured. Left or right shot alone did not
+change the action. L stick back + R stick forward (turn) gave no action change.
+
+Dash speed (0x31704): obj+0x1C4 = param by (obj+0x174, obj+0x176):
+
+| +0x174 \ +0x176 | 0 | 1 | other |
+|---|---|---|---|
+| 1 | +0x57C | +0x580 | +0x578 |
+| 2 | +0x588 | +0x58C | +0x584 |
+| 3 | +0x594 | +0x598 | +0x590 |
+| other | +0x570 | +0x574 | +0x56C |
+
+Measured: forward dash 3.2 units/frame straight for ~99 frames (Temjin +0x570 = 3.2); +0x594 = 2.5 during the dash
+attack.
+
+Jump (Temjin, measured): vy = +0x614 (1.8) then −+0x62C (0.03) per frame (first logged 1.77); apex 53.1 at frame 60
+while held; symmetric fall; landing snapped to the floor. Action 23 continues ~6 frames after release.
+
+## Machine parameters (block 0x19270[id], obj+0x6C), established offsets
+
+Values from `python tools/params.py work/prog.bin 530 680` (columns Temjin, Viper2, Belgdor, Raiden, Dorkas,
+Fei-Yen, Apharmd, Balbas, id8, id9). Reader functions from run `tour` (work/runs/tour_params.txt).
+
+| offset | meaning | Temjin | reader |
+|---|---|---|---|
+| +0x70..+0x330 | animation pointers (pairs into 0x2xxxxxx), per action/direction | | 0x301B0, 0x30650, ... |
+| +0x424..+0x444 | per-machine code pointers (+0x434 → 0x693A0, +0x438 → 0x69670, +0x444 → 0x4B050 for Temjin) | | 0x33440 |
+| +0x4A8+d·4 | hold counter increase, direction d | 0x64 | 0x25C50 |
+| +0x4C8+d·4 | hold counter decay (no direction held) | 0x30 | 0x25C50 |
+| +0x4E8+d·4 | hold counter decay (a direction held) | 0x2A.. | 0x25C50 |
+| +0x50C..+0x520 | turn rates | 0x500, 0x190, 0x1F0, 0xA00, 0x1A0, 0x1D0 | 0x25C50 |
+| +0x530/+0x534/+0x538 | walk start speed side/fwd/back | 2.3 / 3.1 / 3.0 | 0x30650 |
+| +0x53C/+0x540/+0x544 | walk speed side/fwd/back | 1.78 / 2.9 / 1.7 | 0x30750 |
+| +0x54C | speed in actions 23/24 (rise/fall) | 1.95 | 0x30BB0, 0x30CF0 |
+| +0x554..+0x568 | walk speeds when obj+0x170 is 2/4 (+0x554..+0x55C) or 3/5 (+0x560..+0x568) | | 0x30750 |
+| +0x56C..+0x598 | dash speeds (table above) | +0x570 = 3.2 | 0x31290 |
+| +0x5B0..+0x5E4 | read by 0x4B050 (per-machine code pointer +0x444) | | **unknown** |
+| +0x60C | dash heat per dash | 30 | 0x25C50 |
+| +0x610 | dash heat max | 120 | 0x25C50 |
+| +0x614 | jump initial vy | 1.8 | 0x30A60 |
+| +0x61C | fall-phase vy reference | 1.8 | 0x30CF0 |
+| +0x62C | gravity per frame | 0.03 | 0x30CF0, 0x37720 |
+| +0x658/+0x65C/+0x660 | jump/dash-start frame counts (**unknown** which is which) | 15 / 5 / 70 | 0x30A60, 0x31A70 |
+| +0x670 | added speed in action 18 | 1.2 | 0x3681C |
+
+## Sound commands (main board → sound board)
+
+- The sound board is reached through an i8251 UART at 0x9C0000 (data +0, status/command +4; port code
+  mbuild/src/board/model2.c:449). Only one instruction writes data there: 0x1720 inside 0x1380 (run snd1, frames
+  0-2700). It sends one byte per call from a 64-byte ring at 0x51AA80 (read index 0x51AA70, write index 0x51AA74,
+  both & 0x3F) when status bit 0 (TxRDY) is set (0x16DC-0x1720).
+- 0x2B068 = free space check (g0 = bytes needed → g0 1/0); 0x2B0B8 = put one byte in the ring.
+- **0x2B0F0 sound_cmd(g0 = 16-bit code)**: code 0xFF → the single byte 0xFF; otherwise the 3 bytes 0xAE, code>>8,
+  code&0xFF. In mode 1 (0x5039F4 == 1) codes other than 0xFF are sent only when backup byte 0x1D00022 == 2
+  (meaning of that setting **unknown**). Called from ~150 functions (work/funcs_raw.tsv callers column).
+- Measured (run snd1/snd2): 0xFF at frame 301; then only 0xAE-prefixed triples with high byte 0x10, 0x11, 0x12 or
+  0x13 (meaning of the high byte **unknown**). Examples with caller: 0x114B (0xC568C, f1591), 0x1150 (0x5D8A8,
+  f1601), coin → 0x0002, 0x1123, 0x1147 from 0x2C310 (f1607), 0x1111 from 0x18FE8 (mode 3, f1609), 0x100C and 0x130A
+  from 0xCF3BC/0xCF3C8 (state 3, f1627), start → 0x1111 and 0x1331 from 0xCE4D8/0xCE548 (f1700).
+- Other queue writers: 0x2B190, 0x2B1D0, 0x2B1E0, 0x2B200, 0x2B2A0, 0x2B3B0, 0x2B440, 0x2B480 (formats **not yet
+  read**); 0x2B4B0 resets the ring.
+
+## Coin, credit, start (measured run cn1: coin held frames 1600-1606, start 1700-1706)
+
+- 0x3540 is called from 0x1380 at 0x15C4 each frame; it reads 0x502480/0x502482 (input bytes) and keeps debounce
+  counters at 0x5024C0..0x5024CE. On the coin (frame 1607) it wrote backup RAM 0x1D00040 = 1 (at 0x36DC), 0x1D00038 =
+  1 (0x39BC) and 0x1D00048 = 1 (0x39D0); 0x3BA0 cleared 0x1D00038 at 0x3C14 the same frame. The bookkeeping screen labels 0x1D00040 COIN CHUTE #1
+  and 0x1D00048 COIN CREDITS (see Test mode). 0x1D00038 is not labelled there.
+- The same frame the attract mode code 0x2C610 set game state 0x1D, 0x2C310 (coin sound + state +1) 0x1E, then 0x2C610
+  set 0; the mode went 1 → 2 (0x18560, f1608) → 3 (0x18FE0) → 4; state 3 at f1626 (0x18C84), 4 at f1627 (0xCF2D8).
+- 0x1D00054 is not a coin counter: 0x1380 adds 10 to 0x5039F8 each call and when it passes 0x233 subtracts 0x234 and
+  increments 0x1D00054 (0x15F8-0x1634; f1600, 1656, 1712 in run cn1), the bookkeeping TOTAL TIME in seconds (see Test mode).
+- 0xF6980 copies a block into backup 0x1D0020C.. each frame (begins with the bytes "SEGA" ... ), purpose **unknown**.
+
+## Turning (0x33440, 0x33560-0x33CB0)
+
+- g3 = 0x504B90 for a player robot (obj+0x30 == 0), 0x504BE0 otherwise (the camera block, below); g3+0x1A follows
+  the robot's yaw (written at 0x33924 every frame in run cam1).
+- If the current action's table word f1 (0x33194 + action·16) is non-zero (0x33600): display yaw obj+0x2E moves
+  toward yaw + obj+0x34 by at most ±0x300 per frame, then **yaw obj+0x184 += turn rate obj+0x10A** and obj+0x2E +=
+  obj+0x10A (0x3365C-0x33678). This is the normal stick turn (rate from 0x25C50).
+- Then a switch on sub-state obj+0x1B2 (table 0x33598, 0..13 → 0x335F4 0x335D0 0x336B8 0x33724 0x33750 0x337AC
+  0x337F0 0x3384C 0x3392C 0x339FC 0x33A70 0x33AA4 0x33AD4 0x33C00). Several cases turn the yaw toward the
+  opponent angle obj+0x84 with the step clamped to ±param+0x524 or ±param+0x528 (both 0xA00 for Temjin; e.g.
+  0x3384C-0x338CC). Measured in run turn1: yaw stepped by exactly 0xA00 per frame (0x1166 → 0x1B66 → 0x2566 → 0x2F66,
+  written at 0x338A8) and then by smaller remainders at 0x338C0. Case 1 (0x335D0) snaps yaw to obj+0x2E and clears
+  obj+0x32/+0x34/+0x186/+0x188/+0x1B2. What sets each sub-state is **not yet traced**.
+
+## Camera (block 0x504B90 for the player)
+
+Written each frame by 0xDE1A0 (and 0xDD940 / 0xDDC10), run cam1. At the dump frame (3500):
+| address | value | meaning (measured) |
+|---|---|---|
+| 0x504BB4/B8/BC (copied to 0x504BC0..) | (−0.144, 18.0, −319.988) | look-at point = robot (x, 18.0, z) exactly |
+| 0x504B98/9C/A0 | (71.65, 29.445, −291.727) | eye: target − forward·77.2 horizontally (forward from yaw 0x4F48 = (−0.931, −0.365)), 11.4 above the look-at point |
+| 0x504BCC, 0x504BD0 | 78.0 | distance setting (the measured horizontal 77.2 is near it; smoothing **not yet decoded**) |
+| 0x504BD4 | 12.0 | **unknown** (close to the 11.4 height offset) |
+| 0x504BAA | robot yaw | written by 0x33440 at 0x33924 |
+
+### Action table entries (0x33190, dumped) and more measured actions (run act2)
+
+| action | handler | f1 | f2 | f3 |
+|---|---|---|---|---|
+| 0 | 0x301B0 | 1 | 0 | 0 |
+| 1 | 0x30560 | 0 | 0 | 0 |
+| 2..13 | 0x2F080 0x2F1C0 0x2F320 0x2F490 0x2F5C0 0x2F6D0 0x2F7E0 0x2F910 0x2FBC0 0x2FC40 0x2FF90 0x2FE90 | 0 | 1 | 0 |
+| 14 | 0x30090 | 0 | 0 | 0 |
+| 15, 16, 17 | 0x30650, 0x30750, 0x30980 | 1 | 0 | 0 |
+| 18, 19, 20, 21 | 0x32540, 0x326E0, 0x32950, 0x32D50 | 0 | 0 | 0 |
+| 22, 25, 26, 27, 30 | 0x30A60, 0x30E60, 0x32F60, 0x31010, 0x31050 | 0 | 0 | 1 |
+| 23, 24, 28, 29 | 0x30BB0, 0x30CF0, 0x31090, 0x311C0 | 1 | 0 | 1 |
+| 31..36 | 0x31290 0x31850 0x31970 0x31A70 0x31C20 0x31E40 | 0 | 0 | 0 |
+| 37 | 0x32010 | 0 | 0 | 1 |
+| 38..41 | 0x321D0 0x32300 0x32420 0x33110 | 0 | 0 | 0 |
+
+- f1 (word at 0x33194, read at 0x33600) enables the stick turn (yaw += obj+0x10A). The actions with f1 = 1 are the
+  ones measured standing, walking, rising and falling.
+- f3 is set exactly on the jump group 22..30 and 37. Its use in code **not yet traced**. f2 is set on 2..13, whose
+  behaviour is **unknown** (no hits happened in the runs).
+- Run act2 (player inputs; the CPU opponent's actions logged at 0x504242):
+  - Left shot alone (f2450) or right shot alone (f2550): no action change.
+  - Both shots: action 1 for 60 frames.
+  - Dash + left shot (f2770): sub-state 9, then 10 when the dash ends.
+  - Both turbo buttons with no stick (f3100-3105): action 19 (sub-state 5) at f3112, then 20 at f3183, then 21 at
+    f3246, then 0 at f3276. What this move is in the game is **unknown**.
+  - During a jump, sub-state obj+0x1B2 is written 7 and then 0 inside every frame of actions 23/24.
+- The CPU opponent used only actions 0, 15, 16, 17, 31, 32, 33 and 34. 34 (about 23 frames) always comes before 31.
+  31 ends in 32 or 0, and once in 33 (f2603).
+
+## Game flow (run flow1: 30000 frames, coin f1600, start f1700, no other input)
+
+**Mode 1 (attract, 0x2C610).** The attract state uses 0x503A00 too, dispatched through table **0x2C590**
+(`0x503A00 & 31`, a zero entry → state 1):
+
+| state | handler |
+|---|---|
+| 0 | 0x2C110 |
+| 1 | 0x2C3C0 |
+| 2 | 0x2C3F0 |
+| 3 | 0x2C440 |
+| 4 | 0x2C4A0 |
+| 5 | 0x2E880 |
+| 6 | 0x2E960 |
+| 7 | 0x2EB00 |
+| 8 | 0x2C160 |
+| 9 | 0x2C270 |
+| 10 | 0xD30F0 |
+| 11 | 0xD31A0 |
+| 12 | 0xD31F0 |
+| 13 | 0xE46F0 |
+| 14 | 0xE4940 |
+| 29 | 0x2C310 |
+| 30 | 0x2C380 |
+| 31 | 0x2C570 |
+
+- Measured order: 1 (f379), 2 (286 frames), 3, 4 (129), 5, 6 (~139), 7 (~2161), 8, 9 (~576), 10, 11, 12 (650-1050),
+  13, 14 (~193), then 15 → state 1 again (f12457, 16600, 21143).
+  - 0x2E960 calls the robot init 0x28160.
+  - 0x2EB00 calls the same per-frame robot and camera routines as the fight (0x9CC80, 0xDF5D0, 0xBEE20, 0xBE360, ...),
+    i.e. a demo fight.
+  - State 12 (0xD31F0) runs a different sub-handler each pass: 0xD15A0, 0xD1A90, 0xD1FE0, 0xD2810, in that order.
+  - What is on screen in each state was **not viewed** (headless runs).
+- Leaving attract (0x2C628-0x2C660): state 29 (0x2C310: coin sound, state +1) is entered when 0x5023F2 != 0 (set by
+  the coin routine 0x3540 at 0x3654) and state != 30, or when state is 5..28 and backup 0x1D00038 != 0.
+  The game then goes to mode 2 → 3 → 4.
+
+**Mode 4 (game), states via table 0x18A10:**
+
+| state | entered | handler | measured |
+|---|---|---|---|
+| 3 | f1626 | 0xCF2A0 | 1 frame: set-up, sounds 0x100C, 0x130A |
+| 4 | f1627 | 0xCF520 | 506 frames with no input, left by 0xCE754 (machine select; the robot ids are set before state 8) |
+| 5, 6, 7 | f2133-2135 | 0x19570, 0x195D0, 0x19740 | 1 frame each |
+| 8 | f2136 | 0x19B40 | robot set-up, 141 frames |
+| 9 | f2277 | 0x1A190 | 120 frames (references the string fragment "INUE") |
+| 10 | f2397 | 0x1A3B0 | the fight, 4320 frames with an idle player |
+| 11 → 21 | f6717, f6718 | 0x1AEF0 → 0x876C0 | 21 set by 0x1B330 |
+| 12 | f6808 | 0x1B380 | set by 0x87998 |
+| 13 → 14 | f6988, f6989 | 0x96540 → 0x9A8A0 | 14 lasts 900 frames |
+| 15 → 25 → 26 → 16 | f7889-7892 | 0x1B870, 0xE5360, 0x1B890, 0x1B8E0 | |
+| mode 1 / state 0 | f8222 | | back to attract, set at 0x1B924 / 0x1B92C |
+
+- With no player input the game ran one fight (state 10) and then returned to attract. Whether that fight ended on
+  time or on damage, and what states 11-16 show (results, continue, game over), is **not established**.
+- The functions with the strings "TODAY'S  BEST  PILOTS", "99'99"99" and "WINS"/"LOSSES" are in the 0xE4xxx-0xE5xxx
+  range (work/funcs_raw.tsv), the area of states 13/14 (attract) and 25.
+- Health (run hp1, snapshots f2400/4000/5500/6700): **obj+0x1D0** and **obj+0x1D2** = 1000 at the start of the fight
+  (+0x1D0 = param[0x44C + r6·4] stored by 0x28160 at 0x28330; +0x1D2 is set to 0 there at 0x28354 and was 1000 by f2400, by code **not yet traced**). They fell to 753 and then 439 for the idle player, while the CPU's stayed
+  unchanged. The player still had 439 when state 11 began (f6717), so that fight did not end on damage. The round
+  timer's RAM location was **not found**: a search of work RAM for a steadily falling int, float or byte found
+  only stack slots.
+
+## Test mode (modes 5-7) and backup RAM 0x1D00000
+
+- Mode 5 = 0xF4B40: enters test mode (clears 0x5784F8.., draws the menu with 0xEBCA0, sends sound 0xFF, mode +1).
+  Mode 6 = 0xF4C20 (menu loop, calls 0xEBCA0 too). Mode 7 = 0xF4970. The test switch handling is in Main loop above.
+- Menu items (strings 0xEBB90.., handlers in table **0xF4B00-0xF4B28**, the order of the strings):
+
+  | item | handler |
+  |---|---|
+  | MEMORY TEST | 0xEDE60 |
+  | T.G.P. TEST | 0xEDF60 |
+  | INPUT TEST | 0xEE200 |
+  | OUTPUT TEST | 0xEE670 |
+  | SOUND TEST | 0xF1110 |
+  | C.R.T. TEST | 0xF15C0 |
+  | GAME ASSIGNMENTS | 0xF28D0 (screen 0xF1B50) |
+  | COIN ASSIGNMENTS | 0xF3A60 |
+  | BOOKKEEPING | 0xF3FE0 |
+  | BACKUP DATA CLEAR | 0xF46F0 |
+  | EXIT | 0xF4890 |
+
+**Backup RAM, from the bookkeeping screen 0xF3FE0** (the label printed with each load, 0xF4028-0xF44D0):
+
+| address | label |
+|---|---|
+| 0x1D0003C | SERVICE CREDITS |
+| 0x1D00040 | COIN CHUTE #1 (became 1 on the coin in run cn1, written at 0x36DC) |
+| 0x1D00044 | COIN CHUTE #2 |
+| 0x1D00048 | COIN CREDITS (became 1 on the coin, 0x39D0); TOTAL CREDITS = 0x48 + 0x3C |
+| 0x1D0004C | NUMBER OF GAMES |
+| 0x1D00054 | TOTAL TIME, in seconds: the counter in 0x1380 adds 1 per 0x234/10 calls |
+| 0x1D00058 | GAME PLAY TIME |
+| 0x1D0005C / 0x1D00060 | LONGEST / SHORTEST GAME TIME |
+| 0x1D00064..0x1D000A0 | time histogram, 16 words: 0:00-1:29, then 30-second bins up to 8:29, then over 8:30 |
+| 0x1D00000.. | character records (CPU / SEL# / WIN%), read from r6 = 0x1D00000 (layout **not yet read**) |
+
+0x1D00038 is not on this screen. The attract code leaves attract when it is non-zero (0x2C650).
+
+**Backup RAM, from the game assignments screen 0xF1B50** (value → label from its compares):
+
+| address | setting | decode | value in runs |
+|---|---|---|---|
+| 0x1D00016 | PLAY TIME 1P (STAGE 1~5) | 0xFF = DEATH-MATCH, else seconds = table 0x2250[v] (5, 10, 15, … 100) | 0x11 = **90 s** |
+| 0x1D00017 | (PENALTY) | same | 0x0B = 60 s |
+| 0x1D00018 | (STAGE 6~8) | same | 0x11 = 90 s |
+| 0x1D00019 | (LAST STG) | same | 0x11 = 90 s |
+| 0x1D0001A | PLAY TIME VERSUS | same | 0x11 = 90 s |
+| 0x1D0001B / 1C / 1D | MATCH COUNT 1P (stage 1~5) / (penalty) / (stage 6~8) | printed as a number | 0 / 0 / 0 |
+| 0x1D0001F | MATCH COUNT VERSUS | printed as a number | 0 |
+| 0x1D00020 | WINNING BY DECISION | 0 OFF, else ON | 1 |
+| 0x1D00021 | GAME DIFFICULTY | 1 HARD, 2 VERY HARD, 3 EASY, other NORMAL | 0 |
+| 0x1D00022 | ADVERTIZE SOUND | 1 SOFT, 2 LOUD, other OFF (sound_cmd sends in attract only when 2) | 2 |
+| 0x1D00023 | CONTINUE | 0 ON, else OFF | 0 |
+| 0x1D00024 | VERSUS ALWAYS FINISH | 0 OFF, else ON | 0 |
+| 0x1D00025 | REPLAY AND POSING MODE | 0 NONE, 1 REPLAY ONLY, 2 POSING ONLY, other REPLAY&POSING | 3 |
+| 0x1D00026 | RANKING MODE | 0 OFF, else ON | 1 |
+| 0x1D00027 | DISPLAY BRIGHTNESS | **not decoded** | 0 |
+| 0x1D00028 | NETWORK LINK ATTRIBUTE | (v & mask) 0 SLAVE, 1 MASTER, other NOLINK | 2 |
+
+"Value in runs" is the backup file of run hp1 (`work/runs/hp1_backup.bin`). The 1P fight in run flow1/hp1 lasted
+4320 frames, which is 90 × 48. The 89 → 0 count seen in stack slots fell by 1 every ~48 frames. So a game "second"
+is 48 frames here, and the idle fight ended on time (the player still had 439 health).
+
+## Link board (0xC64A0)
+
+0xC64A0 is called from 0x18920 at boot. It prints one of "THERE IS NO COMMUNICATION BOARD!", "THIS IS MASTER SITE",
+"THIS IS RELAY SITE", "THIS IS SLAVE SITE" or "THIS IS STANDALONE MACHINE", plus "Network Total Nodes", "Illegal
+Nodes" and "Network Check Success". It reads 0x1A10001.., 0x1A14000.. (link board) and 0x5770B0..0x5770D8. Not yet
+decoded beyond this. Each frame the player handler 0x27970 copies the robot state to the link block at 0x503318.

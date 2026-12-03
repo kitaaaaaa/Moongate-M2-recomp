@@ -664,6 +664,21 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   damage taken + 500 per round won − 500 per round lost, keeps the better half and fills the rest with children
   (each gene from one of two rank-picked parents, then mutated). State in work/evolve/ (pop.json, log.tsv, best.txt).
   Linked versus is not frame-locked, so a game's result varies between runs: scores are noisy.
+- Evolution run 1 (5 generations × 8 bots, 12000 frames, random machine pair per game; work/evolve_run1): best
+  scores 3982, 5934, 6378, 5127, 4037. The machine matchup decided most scores (for example m0 against m3: 2711 /
+  −2560), and the score is zero-sum, so no trend shows. Run 2 puts both bots of a game on the same random machine.
+- Challenge screen (user: the bots must press engage at "enemy is approaching"): in state 1 the bot holds the lever
+  left (bit 7, 0x503A7C → 1) if versus is not chosen, then presses the right shot 3 of every 10 frames once
+  0x503A10 ≤ 0x27F (link.md, 0x18CB0). Run vb2: the challenged board left state 1 after 81 / 81 / 88 frames (f1926 →
+  2007, 3955 → 4036, 6394 → 6482); without it (vb1) 134 and 719 frames.
+- Opponent down (user: a downed enemy cannot be hit, and standing next to it is bad because it can get up and hit
+  you): while the opponent's action is 19, 20, 21 or 26 (damage_detail.md; shot presses during 20 give the wake-up
+  attacks 38/39/40, weapons.md) the bot does not shoot, and walks back (both levers down) while obj+0x7C < gene
+  down_dist (100). Run far1: the CPU was down at f3435-3600 at distance 108-183, the bot strafed and held fire.
+- Distance (user: staying far away is bad, shots are less accurate at a distance): beyond gene far_dist (200) the bot
+  walks forward (both levers up) instead of strafing. Run far1 (16000 frames, against the CPU): stages 1, 2, 3 won
+  (f4868, f7560, f10375, f13113), stage 4 from f13562; v3a had reached stage 3 at f13606. Distance histogram (50-unit
+  bins) moved from mostly 150-450 (dn1) to mostly 50-250.
 
 ## Playing the game (window build, added 2026-12-02)
 

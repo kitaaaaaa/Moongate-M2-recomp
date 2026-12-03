@@ -3,7 +3,8 @@
 (user request, 2026-12-03).
 
 A population of gene files (the bot's tuning values, mbuild/src/bot.c G[]) plays linked bot-vs-bot versus games
-(tools/runvsbot.sh), each game with a random pair of machines. Score of a bot in a game = damage dealt - damage taken
+(tools/runvsbot.sh), both bots of a game on the same random machine (with random pairs the matchup decided most of
+the score: run 1, work/evolve_run1). Score of a bot in a game = damage dealt - damage taken
 (from the per-frame "hp own/opp" in its bot log) + 500 per round won - 500 per round lost (0x503AB0 = 3 / 4 in the
 write log). After each generation the better half survives and the rest is replaced by children: each gene taken
 from one of two parents (picked by score), then mutated. Nothing here is a fact about the game; the genes are the
@@ -37,6 +38,8 @@ GENES = {
     'spring_k': (0.04, 0.005, 0.5, 'f'),
     'spring_d': (0.9, 0.3, 0.99, 'f'),
     'dodge': (1, 0, 1, 'b'),
+    'down_dist': (100, 0, 400, 'f'),
+    'far_dist': (200, 60, 600, 'f'),
 }
 
 
@@ -122,6 +125,9 @@ def main():
     pj = EV + '/pop.json'
     if os.path.exists(pj):
         st = json.load(open(pj))
+        for g in st['pop']:   # genes added since the population was saved start at their defaults
+            for n, v in GENES.items():
+                g.setdefault(n, v[0])
     else:
         base = {n: v[0] for n, v in GENES.items()}
         st = {'gen': 0, 'pop': [base] + [mutate(base, 0.5) for _ in range(size - 1)]}
@@ -137,7 +143,8 @@ def main():
             order = list(range(len(pop)))
             random.shuffle(order)
             for a in range(0, len(order) - 1, 2):
-                games.append((order[a], order[a + 1], random.randrange(8), random.randrange(8)))
+                m = random.randrange(8)   # both bots on the same machine, so the matchup does not decide the score
+                games.append((order[a], order[a + 1], m, m))
         res = play(gen, games, frames, par)
         fit = [0.0] * len(pop)
         for (i, j, m0, m1), r in zip(games, res):

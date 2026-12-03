@@ -58,9 +58,11 @@ static struct { const char *n; float v; } G[] = {
     { "spring_k", 0.04f },  /* aim spring */
     { "spring_d", 0.9f },
     { "dodge", 1 },         /* > 0.5: dash away from predicted hits */
+    { "down_dist", 100 },   /* opponent down: back away while closer than this (obj+0x7C) */
+    { "far_dist", 200 },    /* farther than this: walk toward the opponent (user: shots are less accurate far away) */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
-       G_TURN, G_K, G_D, G_DODGE, G_N };
+       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_N };
 #define HIT_R (G[G_HITR].v)
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
@@ -203,6 +205,16 @@ void bot_inputs(void)
         if (log) fprintf(log, "%llu continue c %d in0 %02x\n", (unsigned long long)m2.frame, c, m2_inputs.in0);
         st = IDLE; t = 0; return;
     }
+    if (gs == 1) {   /* challenge screen (link.md, state 1 0x18CB0): lever left (bit 7) = versus, then a new shot press
+                        confirms once the timer 0x503A10 <= 0x27F */
+        static int cc;
+        int tm = *(int32_t *)(m2.workram + 0x3A10), vs = *(int32_t *)(m2.workram + 0x3A7C);
+        cc++;
+        if (!vs) m2_inputs.in2 &= (uint8_t)~LV_LEFT;
+        else if (tm <= 0x27F && cc % 10 < 3) m2_inputs.in2 &= (uint8_t)~LV_SHOT;
+        if (log) fprintf(log, "%llu challenge timer %d vs %d in2 %02x\n", (unsigned long long)m2.frame, tm, vs, m2_inputs.in2);
+        st = IDLE; t = 0; return;
+    }
     if (gs == 4 && mach >= 0) {   /* machine select (docs/sections/select.md): move the cursor to M2_BOTMACH, confirm */
         static const int cur_of_id[8] = { 0, 4, 3, 7, 1, 2, 6, 5 };   /* inverse of table 0xC9EB0 */
         uint32_t blk = 0x51C5B0 + 0x54 * (uint32_t)(*(int32_t *)(m2.workram + 0x1C850));
@@ -237,7 +249,12 @@ void bot_inputs(void)
     if (aim > 32767) aim -= 65536;
     if (aim < -32768) aim += 65536;
     int blockable = myid == 0 && G[G_BLOCK].v > 0.5f && tk && (m2.workram[0x66BA0 + (tk << 8 | 13)] & 1);   /* M[enemy<<8|C 13] bit 0: my C destroys it */
-    int aimed = v2 ? ad <= 0x800 : lock;
+    /* Opponent down (user: it cannot be hit then, and it can get up and hit you): actions 19 big hit, 20 lying (shot
+     * presses during it give the wake-up attacks 38/39/40, weapons.md), 21 getting up, 26 air-hit fall (damage_detail.md).
+     * No shooting at it, and keep away from it. */
+    int oact = rs(O + 0x172), odown = !v2 && (oact == 19 || oact == 20 || oact == 21 || oact == 26);
+    float dist = rf(P + 0x7C);
+    int aimed = (v2 ? ad <= 0x800 : lock) && !odown;
     int turn = 0;
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
     t++;
@@ -260,10 +277,13 @@ void bot_inputs(void)
             float pm = ad <= 0x17FF ? PM_WIN : PM_OUT;
             turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), pm);
             if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
+        } else if (odown && dist < G[G_DOWND].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
+            l |= LV_DOWN; r |= LV_DOWN;   /* both levers back: walk away from the downed opponent */
         } else {
             if (aimed && shot == 1 && !shotlock && (act == 0 || act == 16)) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
             if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
-            if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
+            if (!v2 && !odown && dist > G[G_FAR].v) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
+            else if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
         }
         break;
     case JUMP:   /* outward for 3 frames, then wait for 23 and the turn */
@@ -294,7 +314,7 @@ void bot_inputs(void)
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
-                     m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn);
+                     m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist);
 }

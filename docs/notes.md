@@ -684,6 +684,26 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   each on both boards, 12000 frames): best total +284, rounds 9 won / 11 lost, so no clear gain. Board side: the
   best genes scored better on board 1 (slave) than on board 0 for every machine (sums +4077 against −3793); the cause
   is **not established**. So evolve.py now plays each pairing twice with the boards swapped.
+- Weapons (user: use every weapon to the maximum, the screen bars show each weapon's charge; guard attacks are strong
+  lobbing homing shots that usually stop you, but not when done while walking; centre weapons are usually the
+  strongest, right ones rapid fire or spread, left ones good homing). The bar is gauge % = (max − heat)·100 / max and
+  a weapon can fire when ready bit 0 is set (heat ≤ max − cost, weapons.md). The bot, when locked and able to shoot,
+  fires the ready option with the highest weight gene: w_r, w_l, w_c (plain) and w_gr, w_gl, w_gc (guard attack =
+  levers inward + the shot, action 14, special_shots.md). Guard attacks only from a sideways walk (action 16 while
+  strafing) and closer than gene guard_dist (200).
+- Guard attack from a walk, measured (Temjin, run2.sh, M2_WW on action and x / z): forward walk then L guard (gwk) or
+  R guard (gfR): action 14 f2452-2512, z 30.4 → 31.8 by f2455 and then still (stops). Sideways walk then R guard (gsR)
+  or L guard (gsL): x kept moving 70.3 (f2450) → 97.8 (f2475) during action 14, then action 16 again at f2512 (no stop
+  through action 0). Sideways walk then C guard (gsC): action 14 f2450-2528, x held at 68.8 at once. So "without
+  stopping" holds for the R / L guard attacks from a sideways walk, which slide about 25 frames; action 14 still
+  lasts 60 frames.
+- C damage, measured (cdm1): a plain Temjin C hit on the CPU wrote +0x4A = 20 (0xBF0D4) and health 1000 → 980
+  (0x34470); a plain L hit (cdm2) 100 (1000 → 900). With the table (kinds 13-18 base 20) Temjin's C is its weakest
+  weapon in damage; its use is blocking (aim_block.md). Other machines' damage tables were not read.
+- Runs (16000 frames, against the CPU): wp1 (guard attacks with the top weights, from any walk) spent 3240 of 4582
+  stage-2 frames in action 14, dealt 22 there and lost stage 2 (f12158); wp2 (guard only from a sideways walk)
+  won stages 1 and 2 (f4597, f5712, f9377), lost stage 3 (f11651), 18 guard attacks, dealt 3746, taken 2432 (far1:
+  4359 / 1225 over its 16000 frames).
 
 ## Playing the game (window build, added 2026-12-02)
 

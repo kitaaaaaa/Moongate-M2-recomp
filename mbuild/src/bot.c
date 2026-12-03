@@ -60,9 +60,14 @@ static struct { const char *n; float v; } G[] = {
     { "dodge", 1 },         /* > 0.5: dash away from predicted hits */
     { "down_dist", 100 },   /* opponent down: back away while closer than this (obj+0x7C) */
     { "far_dist", 200 },    /* farther than this: walk toward the opponent (user: shots are less accurate far away) */
+    /* Weapon weights (user: use every weapon to the maximum): when locked and able to shoot, the bot fires the ready
+     * option with the highest weight (ready bit 0 of +0x1DE R / +0x1DD L / +0x1DF C); below 0.1 = never. Defaults in
+     * the order of Temjin's damage table (weapons.md): guard L 180, guard R 2 x 60-120, R 80-140, L 100, C 20. */
+    { "guard_dist", 200 },  /* guard attacks only from a sideways walk and closer than this */
+    { "w_r", 0.8f }, { "w_l", 0.55f }, { "w_c", 0.1f }, { "w_gr", 0.9f }, { "w_gl", 1.0f }, { "w_gc", 0.15f },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
-       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_N };
+       G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC, G_N };
 #define HIT_R (G[G_HITR].v)
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
@@ -180,7 +185,7 @@ void bot_inputs(void)
 {
     static int on = -1;
     static FILE *log;
-    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firec, safe, v2, aimok;
+    static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing;
     static float aim, aimv;
     static int mach = -1, pid = -1;
     if (on < 0) {
@@ -262,6 +267,7 @@ void bot_inputs(void)
     safe = tc < 0 ? safe + 1 : 0;
     if (fire) { fire--; r |= LV_SHOT; }
     if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */
+    if (firel) { firel--; l |= LV_SHOT; }
     int ground = act == 0 || act == 15 || act == 16 || act == 17;
 
     switch (st) {
@@ -280,9 +286,23 @@ void bot_inputs(void)
         } else if (odown && dist < G[G_DOWND].v && (act == 0 || act == 15 || act == 16 || act == 17)) {
             l |= LV_DOWN; r |= LV_DOWN;   /* both levers back: walk away from the downed opponent */
         } else {
-            if (aimed && shot == 1 && !shotlock && (act == 0 || act == 16)) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
+            if (aimed && shot == 1 && !shotlock && (act == 0 || act == 16) && !fire && !firel && !firec) {
+                /* the ready option with the highest weight; guard attacks = levers inward + the shot (action 14,
+                 * special_shots.md). From a sideways walk the R / L guard attack keeps sliding (runs gsR / gsL). */
+                int rdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready }, pick = -1;
+                float best = 0.1f;
+                int gok = act == 16 && strafing && dist <= G[G_GDIST].v;   /* guard: sideways walk, close enough */
+                for (int o = 0; o < 6; o++)
+                    if (rdy[o % 3] && (o < 3 || gok) && G[G_WR + o].v > best) { best = G[G_WR + o].v; pick = o; }
+                if (pick >= 0) {
+                    if (pick % 3 == 0) fire = 3; else if (pick % 3 == 1) firel = 3; else firec = 3;
+                    if (pick >= 3) guard = 4;
+                    shotlock = (int)G[G_SHOTLOCK].v;
+                }
+            }
             if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }   /* strafe sideways, switching every 2 s */
-            if (!v2 && !odown && dist > G[G_FAR].v) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
+            strafing = !(!v2 && !odown && dist > G[G_FAR].v);
+            if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
             else if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
         }
         break;
@@ -311,6 +331,7 @@ void bot_inputs(void)
         if (t > 40) st = IDLE;
         break;
     }
+    if (guard) { guard--; l = (uint8_t)((l & 0x0F) | LV_RIGHT); r = (uint8_t)((r & 0x0F) | LV_LEFT); }   /* inward */
     m2_inputs.in1 = (uint8_t)~l;
     m2_inputs.in2 = (uint8_t)~r;
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"

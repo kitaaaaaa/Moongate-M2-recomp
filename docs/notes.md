@@ -530,6 +530,59 @@ Health for id 8 is changed by robot_init 0x282F0 when 0x503AC0 is set (notes "Ro
 docs/sections/machine_8_9.md). The per-machine weapon routines, projectile kinds and slot ranges differ per
 machine; each machine section lists them.
 
+## Linked versus (two boards; measured runs vs2-vs5, 2026-12-02)
+
+**What was wrong.** VO copies its 0x700-byte link block to and from the link board's shared RAM with 16-byte
+`ldq` / `stq` (0xF69B0 / 0xF69C0, called from 0x14C4-0x1520). The measurement build stepped the address of multi-word
+accesses only for 0x11400000-0x1140FFFF (`m2_mmio_burst` in model2.c), so all four words went to one address and the
+partner block never arrived (docs/sections/link.md, runs linkvs1/linkvs2). MAME maps the link RAM
+0x01a00000-0x01a03fff, mirror 0x10000, with the BURST flag (J:/Motoraid/ref/mame/model2.cpp map, line 1069). The
+fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c and lbuild/src/board/model2.c).
+
+**How to run it.**
+1. Backups: `python tools/mkbackup.py <backup.bin> <out> 1` (MASTER) and `... 0` (SLAVE). This sets 0x1D00028,
+   rewrites the checksum at 0x1D00014 and the copy at 0x1D0020C (link.md). Files used: work/scratch/link/bk_master.bin,
+   bk_slave.bin (not committed).
+2. `sh tools/runvs.sh <name> <frames> "<script b0>" J:/.../bk_master.bin J:/.../bk_slave.bin "<script b1>"`; board 1
+   needs its own coin and start in its script, e.g. `1600-1606:in0=fe;1700-1706:in0=ef`.
+3. Run vs4 used board-1 script `1600-1606:in0=fe;1700-1706:in0=ef;1690-1735:in2=bf;1756-1758:in2=fe` (right lever
+   right, then right shot on the select screen) and board-0 script `3800-3900:in1=df,in2=df` (both levers up).
+
+**Measured (run vs2, and vs4 unless noted).**
+- Both boards printed their link ids ("id 01 of 02", "id 02 of 02") and set 0x503A7C = 1 (vs2: master f1626 at
+  0x18C24, slave f1768 at 0xCE7B8).
+- Game state 0x503A00 on both boards went ... 8 → 9 → 10 (vs4 master f2967 / f3109 / f3229, slave f2987 / f3129 /
+  f3251). Run vs3 also reached 10 on both (master f2398, slave f3660).
+- At state 9, robot 1's handler 0x5040D4 = **0x27D40** (robot_handler_link, control kind 3) and robot 0's 0x503AD4 =
+  0x27970 on **both** boards (vs4 master f3109, slave f3129).
+- The master's player held both levers up f3800-3900. Master robot 0 z (float at 0x503AE0) went −60.0 (f3790) →
+  30.36 (f3850) → 58.5 (f3900). The slave's robot 1 z (0x5040E0) went −60.0 → −4.58 → 51.6 → 56.5 (f3950). The
+  slave's robot 1 follows the master's robot 0 a few frames behind. The same holds the other way: master robot 1 z
+  70.0 at f3950 = slave robot 0 z 70.0.
+- **Not always reproducible.** In run vs5 (same scripts as vs4) the boards reached the select screen 1260 frames apart
+  (master state 8 at f2136, slave at f3398). Both kept robot 1 handler 0x28000 (CPU) and each fought the CPU. Cause
+  **unknown**. Of the four runs vs2-vs5, three entered versus (vs2 was stopped at state 9). No two linked-versus
+  runs have been compared value by value yet.
+
+## Playing the game (window build, added 2026-12-02)
+
+The user said JAGUARANDI and Z-GRADT are reached only by a human player, so values for ids 8 and 9 need a human to
+play.
+- lbuild/work/von.exe (window, OpenGL, sound) now reads Virtual-On's controls (lbuild/src/platform/input_win.c; the
+  Gunblade gun mapping is replaced). The layout is MAME's `von` ports: IN1 left lever, IN2 right lever; bit0 shot,
+  bit1 dash, bit4 down, bit5 up, bit6 right, bit7 left; IN0 from MAME's `model2` ports.
+- Keyboard: 5 coin, 1 start, F2 test, F1 service; **W A S D** left lever, **Q** left shot, **E** left turbo; **I J K
+  L** right lever, **U** right shot, **O** right turbo. Xbox pad: left stick or d-pad = left lever, right stick =
+  right lever, LB / LT = left shot / turbo, RB / RT = right shot / turbo, Start = start, Back = coin. Keys count
+  only while the window is in front.
+- The window build now also takes M2_WW / M2_RW / M2_CALLS / M2_DBGF (dbg_init in main_win.c). The log goes to
+  work/von_log.txt under the folder it is started from.
+- Check (keys sent to the window, M2_WW=50249c-5024a0): pressed bits 0x50249C showed 0x1 (5), 0x10 (1), 0x4000 (D,
+  IN1 bit 6), 0x400000 (L, IN2 bit 6), 0x100 (Q, IN1 bit 0), 0x20000 (O, IN2 bit 1). Each matched its key, nothing
+  else changed. The upper byte read 0xFF throughout, before and after.
+- mbuild/src has the same three source changes (model2.c, main_win.c, input_win.c). mbuild/work was not rebuilt,
+  because the workflow agents are using its von_boot.exe.
+
 ## Systems documented in separate sections (docs/sections/)
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
@@ -574,3 +627,21 @@ reproducibility.
   JAGUARANDI / ZIG-RAHT by the block +0x6BC name strings. The all-machines table was added above. 72 function names
   were merged, giving 217 named.
 - 2026-12-02: the user confirmed Z-GRADT is the final boss. Added to the id 9 entries above.
+- 2026-12-02: workflow wf_272aeab9-c60 started on the remaining open areas, one agent each plus an independent
+  checker:
+  - later stages, ending and ranking (stages_late.md), using the game's own backup settings loaded with M2_BACKUP;
+  - copro command formulas from the SHARC handlers (copro_cmds.md);
+  - CPU tactic routines (cpu_tactics.md);
+  - per-machine routine slots and Temjin's special shots (special_shots.md);
+  - damage details and hit reactions (damage_detail.md);
+  - animation data that sets move durations (animation_data.md);
+  - annotated C for the robot code (docs/c/).
+  The linked versus game is left out because the measurement build's link RAM burst access does not step the
+  address (docs/sections/link.md).
+- 2026-12-02: the user says Z-GRADT (id 9) and JAGUARANDI (id 8) are only reached with a human player (a scripted
+  player does not win its way up the CPU ladder). This agrees with machine_8_9.md: stage indexes 5 and 9 were never
+  reached, so no id 8 / 9 value is measured. The build has no Virtual-On control layout for live play
+  (mbuild/src/platform/input_win.c is the Gunblade NY gun mapping) and von_boot.exe runs headless.
+- 2026-12-02: linked versus works in the build after the link-RAM burst fix ("Linked versus" above; runs vs2-vs5,
+  vs5 did not enter versus). Virtual-On controls added to the window build so the user can play to ids 8 / 9
+  ("Playing the game"). tools/runvs.sh and tools/mkbackup.py added.

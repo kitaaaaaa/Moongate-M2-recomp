@@ -7,3 +7,4 @@ mbuild/work/
 *.pdb
 *.o
 __pycache__/
+lbuild/

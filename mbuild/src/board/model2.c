@@ -504,7 +504,10 @@ static void uart_write(int reg, uint8_t v)
 int m2_mmio_burst(I960 *c, uint32_t a)
 {
     (void)c;
-    /* MAME's BURST flag: device ranges that step; registers and FIFOs see one address */
+    /* MAME's BURST flag: device ranges that step; registers and FIFOs see one address.
+     * Link board shared RAM 0x1a00000-0x1a03fff and its 0x10000 mirror are BURST in MAME (model2.cpp map line 1069);
+     * VO moves its 0x700-byte link block with ldq/stq (0x14C4-0x1520), so without this the block never arrives. */
+    if ((a & ~0x10000u) >= 0x1a00000 && (a & ~0x10000u) < 0x1a04000) return 1;
     return a >= 0x11400000 && a < 0x11410000;
 }
 

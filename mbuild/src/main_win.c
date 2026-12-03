@@ -75,6 +75,7 @@ static void on_frame(void)
 {
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
+    { extern uint64_t dbg_frame; dbg_frame = m2.frame; }   /* M2_WW / M2_RW / M2_CALLS logs (src/cpu/i960_rt.c) */
     input_update(hwnd);
     { extern void script_inputs(void); script_inputs(); }   /* test runs: M2_SCRIPT (src/script.c) */
     RECT r;
@@ -129,6 +130,7 @@ int main(int argc, char **argv)
     QueryPerformanceCounter(&next_tick);
     frame_ticks = (double)freq.QuadPart * 656.0 * 424.0 / 16000000.0;
     CreateDirectoryA("nvram", NULL);
+    { extern void dbg_init(void); dbg_init(); }   /* same debug logs as von_boot.exe, to work/von_log.txt */
     m2_init(roms, "nvram/von_eeprom.bin");
     if (!snd_start(roms, !shot_path)) fprintf(stderr, "sound board failed to start; running without sound\n");
     m2.on_frame = on_frame;

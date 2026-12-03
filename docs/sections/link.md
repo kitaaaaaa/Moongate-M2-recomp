@@ -102,6 +102,11 @@ direct-mapped pages and 0x11400000-0x1140FFFF (model2.c `m2_mmio_burst`), so the
 bytes. A linked versus game can therefore not be measured with the current build; everything below about the
 receiving side is from the code only.
 
+**Fixed 2026-12-02 (see docs/notes.md "Linked versus").** MAME maps 0x01a00000-0x01a03fff (mirror 0x10000) with
+the BURST flag (model2.cpp map line 1069); `m2_mmio_burst` now steps the address there too. With the fix the block
+arrives and a linked versus game runs (runs vs2, vs3, vs4). The code-only statements below were not all re-checked
+against those runs; the ones that were are listed in notes.md.
+
 ## Block layout (offset from 0x5032F0 sent / 0x5024F0 received)
 
 | offset | size | content | writer (sender) | reader (receiver) |
@@ -179,7 +184,7 @@ Other values stored to 0x5032F4 (value from the instruction before each store; m
 (0x1B284-0x1B848, 0xE4EB4, 0xE53A4, 0xE573C), 0x24 (0xCE784, 0xCE7B0), 0x52 (0xF48B0), 0x60/0x62 (0x879CC), 0x63
 (0x886A8), 0x61/0x63 (0x88B70), 0x71 (0xD4794), 0x90 (0xD6AF4), 0x91 (0xDCFB4), 0xA0 (0xDD034), 0xA1 (0xDD744).
 
-## Master / slave decision and the versus start (code only; not measured, see the limit above)
+## Master / slave decision and the versus start (from the code; the state order was measured later, notes.md "Linked versus")
 
 - Who is master: 0x5770B1 is stored only by 0x185D4 (3) and 0x18920 (from backup 0x1D00028) (xref 0x5770B1); the
   board writes it to 0x1A10001 and read node id 1 (master) / 2 (slave) in runs linkms1/linkreg1.
@@ -256,7 +261,8 @@ and sets +0x46 = 0xFFFF (0x2794C-0x27958) in versus. What +0x3E..+0x50 hold is *
 
 ## Open (unknown)
 
-- A measured linked versus game: blocked by the multi-word link-RAM access in the build (see the limit above).
+- A measured linked versus game: done after the burst fix (notes.md "Linked versus"); per-field checks of the
+  block against the runs are still open.
 - obj+0x02 and obj+0x3E..+0x50 meanings; block +0x000, +0x00A, +0x014..+0x020 consumers; meanings of most status
   values; what I/O register 4 (0x1C00008) drives; meanings of link registers 0x1A10000, 0x1A10012/14 and CN/FG values.
 - The 0x503A04 == 2 paths (multi-node indexing by FG bit 0) have no store of 2 in the program.

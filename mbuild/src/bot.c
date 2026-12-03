@@ -161,6 +161,9 @@ static int bomb_slot(int m, float *bx, float *bz, float *rad, int *agep)
 }
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
 enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT };
+enum { MV_JUMP, MV_DODGE, MV_FDASH, MV_N };   /* every jump (turn, shot, dodge) shares MV_JUMP */
+static float bore[MV_N];
+static int bok(int m);
 
 /* Genes: every bot tuning value (none of them comes from the game). Defaults = the hand-set v3 values; M2_BOTP=<file>
  * of "name value" lines overrides them (tools/evolve.py breeds these files, as Quake 3 interbreeds its bots' fuzzy
@@ -206,13 +209,19 @@ static struct { const char *n; float v; } G[] = {
      * farther than the measured flat landing distance + the shell's full radius 73 (own shots never hurt the thrower). */
     { "bomb", 1 },   /* on: with queued shots it scored higher for Temjin (qd0), about even for Apharmd (qd6) */
     { "c_air", 1 },
-    { "queue", 1 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
+    { "queue", 1 },
+    /* Boredom (user: the bot needs a boring rating so it does not do the same thing too many times in a row; it got
+     * caught in jump loops): each start of a move adds 1 to its rating, which halves every bore_hl frames; a move whose
+     * rating is at or above bore_max is skipped. Moves: any jump (turn, shot, dodge; with separate ratings the bot
+     * alternated them, runs dtb*), dash dodge, forward dash. One jump lasts about 200 frames. */
+    { "bore_hl", 600 }, { "bore_max", 2 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
+static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
 {
@@ -443,6 +452,10 @@ void bot_inputs(void)
     if (firel) { firel--; l |= LV_SHOT; }
     if (fdcd) fdcd--;
     if (jcd) jcd--;
+    {   /* boredom fades: halves every bore_hl frames */
+        float k = G[G_BOREHL].v > 1 ? powf(0.5f, 1.0f / G[G_BOREHL].v) : 0.0f;
+        for (int m = 0; m < MV_N; m++) bore[m] *= k;
+    }
     rng = rng * 1103515245u + 12345u;
     float rnd = (float)((rng >> 8) & 0xFFFF) / 65536.0f;   /* fixed-seed generator: runs stay repeatable */
     int mid = myid & 7;
@@ -482,17 +495,20 @@ void bot_inputs(void)
             }
         } else if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
-        } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
-            if (!v2 && (act == 0 || act == 16) && rnd < G[G_JDODGE].v) { st = JSHOT; t = 0; jfired = 0; }
-            else { st = DASH; t = 0; side = dside; }
-        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
+        } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && (bok(MV_DODGE) || bok(MV_JUMP)) && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
+            int jd = !v2 && (act == 0 || act == 16) && bok(MV_JUMP) && (rnd < G[G_JDODGE].v || !bok(MV_DODGE));
+            if (jd) { st = JSHOT; t = 0; jfired = 0; bore[MV_JUMP] += 1; }
+            else if (bok(MV_DODGE)) { st = DASH; t = 0; side = dside; bore[MV_DODGE] += 1; }
+        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && bok(MV_FDASH) && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
-        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
+            bore[MV_FDASH] += 1;
+        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && bok(MV_JUMP) && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
                    ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
-        } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16)) {   /* off target: jump to turn onto it */
-            st = JUMP; t = 0;
+            bore[MV_JUMP] += 1;
+        } else if (ad > G[G_JUMPAD].v && (act == 0 || act == 16) && bok(MV_JUMP)) {   /* off target: jump to turn onto it */
+            st = JUMP; t = 0; bore[MV_JUMP] += 1;
         } else if (!v2 && G[G_TURN].v > 0.5f && !lock && ad > 0x1FF && (act == 0 || act == 15 || act == 16 || act == 17)) {
             /* unlocked: stick-turn toward the spring aim until |d| <= 0x1FF sets the lock (standing P, no turbo) */
             float pm = ad <= 0x17FF ? PM_WIN : PM_OUT;

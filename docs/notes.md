@@ -835,6 +835,15 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   3024 / 3400, 2780 / 2892, 4282 / 2227; total 30344 / 30951 (single runs). States 4 / 5 (queued) appeared on every
   machine. Bomb with queued shots (qd0 / qd6): Temjin 7084 (4 won, none lost) against 4795 without the bomb, Apharmd
   2773 against 2892; the bomb gene is on again by default.
+- Boredom (user: the AI needs a boring rating so it does not do the same thing too many times in a row; it got
+  caught in jumping loops). Jump chains (jump starts less than 260 frames apart) in the qp runs reached 28 (Bal-Bas-Bow,
+  mostly jump turns) and 15-16 jump shots in a row in bot-vs-bot runs (dtn22). Each move start adds 1 to its rating,
+  which halves every bore_hl frames; a move whose rating is at or above bore_max is skipped (dodge: a jump when dashes
+  bore it, no dodge when both do). With separate ratings for jump turn and jump shot (hl 240, max 2.5) the bot
+  alternated them (chains up to 13, dtb22); one shared jump rating (hl 600, max 2) brought every longest chain to 2-4
+  (bp0-7, dtc06/22/41); jumps per 12000 frames 18-21 against the CPU (19-63 before). Scores (12000 frames, ids 0-7,
+  before / shared): 4795 / 4440, 4235 / 7548, 4773 / 6594, 4903 / 4594, 3724 / 3442, 3400 / 3005, 2892 / 3932,
+  2227 / 2812; total 30951 / 36368 (the before runs had the bomb off; single runs).
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

@@ -18,7 +18,10 @@
  *   - Watari dash: the opposite direction + turbo once the dash phase obj+0x17E > 0 -> action 32 (pre_act31 0x37AA0;
  *     run decancel). Action 32 holds the robot about 23 frames (decancel), so the bot cancels only when no shot is
  *     coming (run bot5: most hits landed during an early cancel).
- *   - Shots need the press held a few frames (1-frame presses did not fire, run bot2 f2398); the bot holds 3. */
+ *   - Shots need the press held a few frames (1-frame presses did not fire, run bot2 f2398); the bot holds 3.
+ * Continue screen (state 14, docs/sections/stages.md): the bot presses start (in0 bit 4) for 3 frames every 60; if the
+ * state is still 14 twenty frames later there was no credit, so it inserts a coin (in0 bit 0, which also resets the
+ * continue timer to 900) and the next start press continues. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +87,16 @@ void bot_inputs(void)
         if (on && l) log = fopen(l, "w");
     }
     if (!on) return;
-    if (*(uint32_t *)(m2.workram + 0x3A00) != 10) { st = IDLE; t = 0; return; }   /* 0x503A00 game state: fight only */
+    uint32_t gs = *(uint32_t *)(m2.workram + 0x3A00);   /* 0x503A00 game state */
+    if (gs == 14) {   /* continue screen (stages.md): start continues if there is a credit (0x3B10, newly pressed) */
+        static int ct;
+        int c = ct++ % 60;
+        if (c < 3) m2_inputs.in0 &= (uint8_t)~0x10;                    /* start (in0 bit 4) */
+        else if (c >= 20 && c < 23) m2_inputs.in0 &= (uint8_t)~0x01;   /* still here: no credit, coin (bit 0) */
+        if (log) fprintf(log, "%llu continue c %d in0 %02x\n", (unsigned long long)m2.frame, c, m2_inputs.in0);
+        st = IDLE; t = 0; return;
+    }
+    if (gs != 10) { st = IDLE; t = 0; return; }   /* fight only */
 
     int act = rs(P + 0x172), shot = rs(P + 0x170), phase = rs(P + 0x17E);
     int16_t diff = (int16_t)(rs(P + 0x84) - rs(P + 0x184));

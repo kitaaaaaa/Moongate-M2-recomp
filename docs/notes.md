@@ -616,7 +616,7 @@ fix adds that range to `m2_mmio_burst` (mbuild/src/board/model2.c).
 
 User request: a bot that plays Virtual-On (Temjin) from the game's own RAM state, modelled on the Gunblade NY
 autoplay (J:\gunblade-tps\src\autoplay.c: targets from the game's hit-test tables, incoming shots first). It plays
-only in the fight (state 10); coin/start come from M2_SCRIPT. tools/runbot.sh <name> <frames> runs it on board 0 of
+only in the fight (state 10) and on the continue screen (state 14, below); the first coin/start come from M2_SCRIPT. tools/runbot.sh <name> <frames> runs it on board 0 of
 two linked boards (log <name>_bot.txt). Techniques named by the user: **jump cancel** (jump, then guard = levers
 inward while rising) and **watari dash** (dash, then the opposite direction + turbo).
 
@@ -635,6 +635,11 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   each enemy shot, side dash off its path, dash shots, cancel only when no shot is coming): bot6 won stages 1 and 2
   (f3819, f8031, f10408) and lost at stage 3 (f12241). The user notes the CPU gets harder and more active stage by
   stage.
+- Continue (user request): in state 14 the bot presses start (in0 bit 4) 3 frames every 60, and a coin (in0 bit 0) 20
+  frames after a press that left the state at 14 (no credit). Run cont1 (22000 frames, M2_WW on 0x503A00 / 0x503A80 /
+  0x503AB0 / 0x1D00038): loss at stage 3 f12241, state 14 at f12783, coin f12807 (0x1D00038 = 1 at 0x39BC), start
+  f12844 (0x1D00038 = 0 at 0x3B78, state 0, 3, 4), stage 3 fought again and won (f17279); loss at stage 4 f20821,
+  coin f21294, start f21331, state 0, 3, 4 again.
 
 ## Playing the game (window build, added 2026-12-02)
 

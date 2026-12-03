@@ -1061,10 +1061,13 @@ prog.bin; copro and sound objects reused from mbuild. Runs (work/vonr/runs):
 - Link model: the port follows MAME's M2COMM simulation (ref/mame/m2comm.cpp), where a network forms only when one
   board is master (FG = 1 or shared[1] = 1) and a relay "does nothing"; MAME's comment says EPR-18643(A) "seems to"
   check shared[1]. The vonr program makes every cabinet a relay with FG 0, so in this model no board starts the node
-  count. How the real link firmware (Z80, epr-18643a; neither MAME nor the port runs it) assigns ids to relay nodes is
-  **not established**.
+  count. The real link firmware (read statically, docs/sections/link_board.md): only a master (mode 1) starts the
+  node count and relays are not counted, so a Relay cabinet needs a master and exactly one slave (normal von/vonu
+  cabinets) in the ring for "Network Total Nodes: 2"; Relay cabinets alone never link. Not run yet.
 
 ## Systems documented in separate sections (docs/sections/)
+
+- link_board.md: the link board firmware EPR-18643A, the uPD72103A and what is not established.
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
 rewrote unsupported claims as **unknown** and put a "Verified by an independent check" line at the top. Function

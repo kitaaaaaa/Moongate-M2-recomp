@@ -790,6 +790,22 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   wweight); w_r / w_l / w_c default 1. Check (wc0/2/6/7, default genes): presses R / L / C = Temjin 46 / 0 / 0,
   Belgdor 36 / 2 / 17, Apharmd 31 / 0 / 16, Bal-Bas-Bow 17 / 0 / 5. Temjin's R is ready nearly every time, so its
   L and C stay unused.
+- Bomb shell as cover (user: Temjin's and Apharmd's L is a large bomb whose shell blocks enemy shots, portable
+  cover; the CPU Apharmd throws it everywhere). L kinds: Temjin 1-5, Apharmd 0x8B. In the end state the age counts
+  down from 179; 0xBF1D0 reads the data-ROM float table 0x2BE7490[age] as the shell radius against robots: 15.7 at
+  ages 179-171, growing to 43 at 152, 47, 58, then 73 from age 133; flag bit 11 at age 48 stops the tests. Runs bm0 /
+  bm6 (L only, M2_WW on both slot arrays): every enemy shot ended by 0xBE9AC (8 against Temjin, 24 against Apharmd)
+  lay within the table radius + about 5 of the bomb centre (up to 77 at radius 73, 40-45 at radius 43), ages 158 down
+  to 58. The bot (Temjin / Apharmd, gene bomb) throws L first when no shell of its own is live, then walks into the
+  shell (forward = toward the opponent, right = (uz, -ux)) to within cov_in (0.5) x the radius; it skips a dodge when
+  it stands inside the radius the shell will have when the shot arrives and M[shot<<8 | bomb] bit 1 says the shell
+  destroys it, and no forward-dash attack while a shell is live. Runs, 16000 frames against the CPU, score (evolve.py):
+  Temjin 5032 with the bomb rule (cd0) / 7898 without (nc0); Apharmd 3140 (cd6) / 4639 (nc6). Shell live 1891 / 1087
+  frames, the bot inside 762 / 255, a destroyable shot incoming while inside 54 / 13. Single runs; in these the rule
+  lost score.
+- C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
+  c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
+  7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.
 
 ## Playing the game (window build, added 2026-12-02)
 

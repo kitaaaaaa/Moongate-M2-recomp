@@ -24,7 +24,12 @@ except where this project re-checked or extended them.
 - `M2_WW=lo-hi,...` / `M2_RW=lo-hi,...`: every write / read in [lo,hi) logged as `W frame pc addr size value`;
 - `M2_CALLS=1`: every call logged as `C frame pc target g0 g1 g2 g3`; `M2_DBGF=f0-f1` limits both to frames f0..f1;
 - `M2_DUMPAT=f1,f2,...` (with `M2_DUMP=prefix`): work RAM dumps at those frames.
-- Runs are deterministic: two identical runs to frame 2700 gave identical work RAM (idA/idB, 2026-12-02).
+- Reproducibility (corrected 2026-12-02): a **single-board** run (von_boot.exe alone, no M2_LINK) is deterministic;
+  four copies run at once gave byte-identical work RAM at f1600 and f2449 (runs solo1-4). The **two-board linked**
+  runs of tools/run2.sh are not always reproducible. In runs det1-7 and det11-14 (same empty script) the first-started
+  run of each batch differed by f1600 (robot state in the attract demo, total cycle count off by 2); the others were
+  identical. The workflow agents saw the same thing. Results from a single linked run are marked as such where it
+  matters (idA/idB happened to agree).
 - Speed: a two-board run to frame 2700 takes about 2 s.
 
 ## Program overview (discovery)
@@ -150,7 +155,7 @@ Handler (obj+4) set by 0x28160 from the control kind g2:
 | +0x102 | s16 | stick heading (copro cmd 10, sector codes 0x2000/0x4000/0x6000) | 0x25C50 |
 | +0x10A | s16 | turn rate = turn input × param (+0x50C..+0x520) | 0x26B74-0x26D20 |
 | +0x154 | f32 | floor height at the new position | 0x70320 |
-| +0x170 | 2 | walk variant 2..5 selects a per-machine callback (param +0x3AC/+0x3B4/+0x3C4/+0x3BC) and speeds +0x554..+0x568; meaning of the values **unknown** | 0x30750 |
+| +0x170 | 2 | shot state (corrected, docs/sections/weapons.md): 1 with action 0 (0x38660); 2 right shot (0x388A0), 3 left shot (0x38A5C), 2/3/6 on entering action 14 (0x38344/0x383A0/0x383FC); 5 set by 0x4B940; the stand/walk handlers call the per-machine shot routine (param +0x3A8..+0x3C4) for it and use speeds +0x554..+0x568 while it is 2..5; value 4 **unknown** | 0x30750, 0x37E10 |
 | +0x172 | 2 | action id (table 0x33190) | measured |
 | +0x174,+0x176 | 2 | dash speed selectors (see dash) — meaning **unknown** | 0x31704 |
 | +0x17A | 2 | animation frame counter | 0x30650 |
@@ -217,9 +222,9 @@ active-low IN1/IN2: df up, ef down, 7f left, bf right, low bit 1 = turbo, low bi
 | 1 | 0x30560 | centre weapon (both shots), 60 frames |
 | 11 | — | adds param+0x678 to velocity (0x366B0) |
 | 15 | 0x30650 | walk start, 15 frames; speed by obj+0x188: fwd +0x534, back +0x538, sideways +0x530 |
-| 16 | 0x30750 | walk; speed by obj+0x188: fwd +0x540, back +0x544, sideways +0x53C (variants obj+0x170 2..5: +0x554..+0x568) |
+| 16 | 0x30750 | walk; speed by obj+0x188: fwd +0x540, back +0x544, sideways +0x53C (while shooting, obj+0x170 2..5: +0x554..+0x568) |
 | 17 | 0x30980 | walk stop, 15 frames |
-| 18 | 0x32540 | after a diagonal walk start (both sticks up-left, run tour188 f3949) |
+| 18 | 0x32540 | entered from the hit code of 0x33440 (0x342D4); the tour188 f3949 write was a hit, not the stick input (corrected, docs/sections/moves.md, damage.md) |
 | 22 | 0x30A60 | jump crouch, 3 frames (L stick left + R stick right); reads +0x614, +0x65C, +0x660 |
 | 23 | 0x30BB0 | rising; +0x54C |
 | 24 | 0x30CF0 | falling; +0x54C, +0x61C, gravity +0x62C |
@@ -264,7 +269,7 @@ Fei-Yen, Apharmd, Balbas, id8, id9). Reader functions from run `tour` (work/runs
 | +0x530/+0x534/+0x538 | walk start speed side/fwd/back | 2.3 / 3.1 / 3.0 | 0x30650 |
 | +0x53C/+0x540/+0x544 | walk speed side/fwd/back | 1.78 / 2.9 / 1.7 | 0x30750 |
 | +0x54C | speed in actions 23/24 (rise/fall) | 1.95 | 0x30BB0, 0x30CF0 |
-| +0x554..+0x568 | walk speeds when obj+0x170 is 2/4 (+0x554..+0x55C) or 3/5 (+0x560..+0x568) | | 0x30750 |
+| +0x554..+0x568 | walk speeds while shooting: obj+0x170 2/4 (+0x554..+0x55C) or 3/5 (+0x560..+0x568) | | 0x30750 |
 | +0x56C..+0x598 | dash speeds (table above) | +0x570 = 3.2 | 0x31290 |
 | +0x5B0..+0x5E4 | read by 0x4B050 (per-machine code pointer +0x444) | | **unknown** |
 | +0x60C | dash heat per dash | 30 | 0x25C50 |
@@ -353,8 +358,9 @@ Written each frame by 0xDE1A0 (and 0xDD940 / 0xDDC10), run cam1. At the dump fra
   - Left shot alone (f2450) or right shot alone (f2550): no action change.
   - Both shots: action 1 for 60 frames.
   - Dash + left shot (f2770): sub-state 9, then 10 when the dash ends.
-  - Both turbo buttons with no stick (f3100-3105): action 19 (sub-state 5) at f3112, then 20 at f3183, then 21 at
-    f3246, then 0 at f3276. What this move is in the game is **unknown**.
+  - Action 19 (sub-state 5) at f3112, then 20 at f3183, 21 at f3246, 0 at f3276. **Corrected:** the f3112 write was
+    at 0x34228, the accumulated-damage knock-down in 0x33440, not the both-turbo input (f3100-3105) as first written.
+    Both turbos with no lever changed no action in run movesbt (docs/sections/moves.md).
   - During a jump, sub-state obj+0x1B2 is written 7 and then 0 inside every frame of actions 23/24.
 - The CPU opponent used only actions 0, 15, 16, 17, 31, 32, 33 and 34. 34 (about 23 frames) always comes before 31.
   31 ends in 32 or 0, and once in 33 (f2603).
@@ -490,3 +496,39 @@ is 48 frames here, and the idle fight ended on time (the player still had 439 he
 "THIS IS RELAY SITE", "THIS IS SLAVE SITE" or "THIS IS STANDALONE MACHINE", plus "Network Total Nodes", "Illegal
 Nodes" and "Network Check Success". It reads 0x1A10001.., 0x1A14000.. (link board) and 0x5770B0..0x5770D8. Not yet
 decoded beyond this. Each frame the player handler 0x27970 copies the robot state to the link block at 0x503318.
+
+## Systems documented in separate sections (docs/sections/)
+
+Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker
+rewrote unsupported claims as **unknown** and put a "Verified by an independent check" line at the top. Function
+names from the sections are in docs/names.tsv, minus the 16 names the checkers rejected.
+
+| file | system | claims re-checked / corrected |
+|---|---|---|
+| [weapons.md](sections/weapons.md) | three weapon channels, heat/gauges, fire decision, 32 projectile slots per robot (obj+0x200..), kind tables, motion, hit test, damage formula | 115 / 14 |
+| [damage.md](sections/damage.md) | hit application in 0x33440, damage scaling, hit reactions, knock-down, KO, end of round | 110 / 17 |
+| [cpuai.md](sections/cpuai.md) | CPU opponent: AI block 0x504D60, difficulty, aggression, movement and weapon patterns | 150 / 22 |
+| [select.md](sections/select.md) | machine select: timer, cursor, confirm, stage-1 opponent, ids 8/9 | 62 / 9 |
+| [stages.md](sections/stages.md) | stage table 0x193B0, round timer, round end, match decision, continue, game over | 140 / 9 |
+| [geom.md](sections/geom.md) | all 42 copro command numbers measured, matrix submission, camera, robot parts, floor, proximity tests | 141 / 22 |
+| [link.md](sections/link.md) | link board registers, boot role/check, per-frame block exchange 0x5032F0 / 0x5024F0, status word, remote robot | 150 / 24 |
+| [moves.md](sections/moves.md) | action selection in 0x37E10, triggers and durations of actions 2-41, sub-state obj+0x1B2 | 160 / 14 |
+
+The corrections the sections made to this file have been applied above. They concern obj+0x170 (shot state, not
+walk variant), action 18 and the 19→20→21 sequence (hit reactions, not stick or turbo input), and run
+reproducibility.
+
+## Progress log
+
+- 2026-12-02: first commit 8b89579 pushed to github.com/kitaaaaaa/Moongate-M2-recomp (main). Covers everything
+  above. `.gitignore` keeps out work/ (ROM image, copro data, generated code, run logs and dumps) and mbuild/work/
+  (builds).
+- 2026-12-02: workflow wf_53b42365-1a4 started for eight systems, one agent each, each followed by an independent
+  verifier that rewrites unsupported claims as unknown. The systems are weapons, damage, cpuai, select, stages,
+  geom, link and moves. Output goes to docs/sections/<key>.md. Scratch is under work/scratch/<key>/ and runs are
+  named <key>*. The results get merged into this file and docs/names.tsv after verification.
+- 2026-12-02: workflow wf_53b42365-1a4 finished (16 agents, none failed). Its 8 sections are in docs/sections/. The
+  checkers corrected 9-24 claims per section and rejected 16 names. 70 new function names were merged and 5
+  existing ones replaced by the verified names (docs/names.tsv now has 145; docs/functions.md has 145 of 2,222 named).
+- 2026-12-02: reproducibility tested (runs det1-7, det11-14, solo1-4). Single-board runs are deterministic. Linked
+  two-board runs sometimes diverge, so the note under "Measurement build hooks" was corrected.

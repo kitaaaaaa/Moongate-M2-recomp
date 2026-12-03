@@ -10,11 +10,11 @@
 018b10	gs0_wait_start	game state 0 (wait for start)	table 0x18A10
 018cb0	gs1	game state 1	table 0x18A10
 018f40	gs2	game state 2	table 0x18A10
-0cf2a0	gs3	game state 3 (entered 1 frame after start, run idA)	table 0x18A10; run idA
-0cf520	gs4	game state 4	table 0x18A10; run idA
+0cf2a0	select_setup	game state 3: allocates the select block, copies it from ROM 0xC9E50, sets the first cursor from 0x577170, sounds 0x100C/0x130A, state +1	code 0xCF2A0-0xCF510; run select1 (docs/sections/select.md)
+0cf520	select_frame	game state 4: each frame calls 0xCE1E0, 0xCE120, 0xCED30 and adds 1 to the block counter +0x4	code 0xCF520-0xCF6E4; run select1 (docs/sections/select.md)
 019570	gs5	game state 5	table 0x18A10
 0195d0	gs6	game state 6	table 0x18A10
-019740	gs7	game state 7	table 0x18A10
+019740	gs7_stage_setup	state 7: round time, match count and opponent from stage record 0x193B0+stage*32 (or versus settings)	0x19740-0x19A54 (docs/sections/stages.md)
 019b40	gs8_robot_setup	game state 8: robot set-up (machine ids 0x503A98/0x503A9C, calls 0x28160)	code 0x19C30
 01a190	gs9	game state 9	table 0x18A10
 01a3b0	gs10_fight	game state 10: the fight frame (calls both robot handlers at 0x1AD14 / 0x1AD58)	code; run idA
@@ -23,7 +23,7 @@
 025ba8	robot_controls_alt	controls path used when 0x503A60 == 0	code 0x37E10
 027970	robot_handler_player	per-frame handler for the local player's robot (0x37E10, 0x33440, link copy)	code; run idA
 028000	robot_handler_cpu	per-frame handler for a CPU robot (0x37E10, 0x33440, 0x24280)	code; run idA
-027d40	robot_handler_kind3	robot handler for control kind 3 (purpose unknown)	code 0x28160
+027d40	robot_handler_link	control kind 3: robot 1 driven from the partner's block 0x502518.. then robot_move	0x27D40-0x27FD0; set by 0x19C30 when 0x503A7C != 0 (docs/sections/link.md)
 027fe0	robot_handler_kind4	robot handler for control kind 4 (purpose unknown)	code 0x28160
 0280b0	robot_handler_m9	robot handler used when machine id is 9	code 0x28160
 028160	robot_init	initialise a robot object (g0 obj, g1 opponent, g2 control kind, g3 machine, ...)	code
@@ -37,14 +37,14 @@
 030650	act15_walk_start	action 15: walk start	table 0x33190; run tour188
 030750	act16_walk	action 16: walk	table 0x33190; run tour188
 030980	act17_walk_stop	action 17: walk stop	table 0x33190; run tour188
-032540	act18	action 18 (seen after diagonal walk start)	table 0x33190; run tour188
+032540	act18	action 18 (entered from the hit code at 0x342D4)	table 0x33190; docs/sections/moves.md
 030a60	act22_jump_crouch	action 22: jump crouch	table 0x33190; run tour
 030bb0	act23_rise	action 23: rising	table 0x33190; run tour
 030cf0	act24_fall	action 24: falling	table 0x33190; run tour
 030e60	act25_land	action 25: landing	table 0x33190; run tour
 031290	act31_dash	action 31: dash	table 0x33190; run tour
 031850	act32_dash_end	action 32: dash end	table 0x33190; run tour
-031970	act33	action 33 (behaviour unknown)	table 0x33190
+031970	act33_dash_to_walk	dash phase-3 end with lever still in dash direction; walk speeds +0x540/+0x544/+0x53C; -> 16	code; run movesdha (docs/sections/moves.md)
 031a70	act34_dash_start	action 34: dash start	table 0x33190
 033110	act41	action 41 (behaviour unknown)	table 0x33190
 0c64a0	link_check	link board check ("THERE IS NO COMMUNICATION BOARD!")	string ref
@@ -74,3 +74,73 @@
 0f4890	test_exit	EXIT	table 0xF4B28
 02eb00	attract_demo_fight	attract state 7: runs the fight routines (demo)	code; run flow1
 0d31f0	attract_state12	attract state 12: calls 0xD15A0 / 0xD1A90 / 0xD1FE0 / 0xD2810 in turn	run flow1
+04b050	temjin_weapon_gauges	Temjin param+0x444: heat decay/cost/clamp, ready bits 0/1 and gauge % for the R/L/C weapon channels	code 0x4B050-0x4B39C; run weaponsW2 (obj+0x1EA=300 at f2477) (docs/sections/weapons.md)
+04b7f0	temjin_lshot_stand	Temjin left-shot routine while standing (param+0x3B0): counter obj+0x178, sets fire flag obj+0x1AC at 26, ends (action 0, obj+0x170=1) after 41	code 0x4B83C/0x4B928/0x4B8F0; run weaponsW2 f2452/f2477/f2494 (docs/sections/weapons.md)
+0bfa20	fire_weapon_l	picks the per-machine left-channel spawn routine from table 0xBD8A0 by action/obj+0x188 and calls it with the slot and aux bases	code; run weaponsC1 f2477 (docs/sections/weapons.md)
+0bfb10	fire_weapon_r	same for the right channel (table 0xBD990)	code 0x359F0 (docs/sections/weapons.md)
+0bfc00	fire_weapon_c	same for the both-shots channel (table 0xBDA80)	code 0x35A10 (docs/sections/weapons.md)
+0bfcf0	proj_find_free_slot	returns the highest index < n whose slot kind byte is 0, else -1	code 0xBFCF0-0xBFD44 (docs/sections/weapons.md)
+0a12f0	temjin_spawn_l	Temjin left default: kind 1 in slots 0-1, flags 0x4008, calls 0x9F280	code; run weaponsW2 f2477 (docs/sections/weapons.md)
+0a1590	temjin_spawn_r	Temjin right default: kind 7 in slots 2-5, flags 8, calls 0x9EA80	code; run weaponsH1 f2561 (docs/sections/weapons.md)
+0a17f0	temjin_spawn_c	Temjin both-shots default: kind 13 in slot 6, flags 0x2008, calls 0x9EA80	code; run weaponsH1 f2679 (docs/sections/weapons.md)
+09f280	proj_init_heading	projectile init: spawn point via copro cmd 56, heading (to opponent if obj+0xA0 else yaw), vx/vz from kind speed, vy/dvy, spawn distance	code; run weaponsW2 f2477 (docs/sections/weapons.md)
+09ea80	proj_init_aimed	projectile init: spawn point, pitch/heading toward the opponent (cmd 37) and homing flag bit 13 when obj+0xA0, else yaw and kind pitch	code (docs/sections/weapons.md)
+09fca0	proj_move_drop	move handler kinds 1-5: y+=vy, vy+=dvy, x/z+=v; ends on floor/lifetime/hit bits; end-state countdown 0xB3 then frees slot	code; run weaponsW2/H1 (docs/sections/weapons.md)
+09f910	proj_move_steer	move handler kinds 7-18 and others: homing turn (bit 13) with per-kind limits, velocity via cmd 69, floor test sets bit 8	code; run weaponsH1 (docs/sections/weapons.md)
+0be360	proj_move_all_p1	per-frame loop over obj 0x503AD0's 32 slots calling kind move handler from 0xBDB70 (error string HAND_MOVE ID ERROR)	code; run weaponsC1 (docs/sections/weapons.md)
+0be440	proj_move_all_p2	same for obj 0x5040D0 (skipped when 0x503A7C != 0)	code (docs/sections/weapons.md)
+0bf910	proj_put_all	loop over both robots' slots calling the second kind handler 0xBDB74 (error string HAND_PUT ID ERROR)	code (docs/sections/weapons.md)
+0bee20	proj_hit_check	tests projectiles against the target robot (flight: cmd 71 radius; end state: distance radius) and writes the hit record +0x48/+0x4A/+0x4C/+0x50	code 0xBEF2C-0xBF3AC; run weaponsH3 f2524 (docs/sections/weapons.md)
+0bed20	proj_hit_record_p1	writes a hit by a player projectile onto the target robot (damage = int base) and sets slot flag bit 10	code; run weaponsH3 f2524 (docs/sections/weapons.md)
+0beda0	proj_hit_record_p2	same for opponent projectiles	code (docs/sections/weapons.md)
+0be1d8	weapon_tables_init	copies ROM 0x13DA68/0x13B3F8/0x13A728/0x12A728 to RAM 0x565E30/0x562CB0/0x565ED0/0x566BA0	code; run weaponsT1 f301 (docs/sections/weapons.md)
+0182c8	angle_quadrant	16-bit angle -> 0..3 (0x6000..0xA000 -> 0, 0xA001..0xDFFF -> 2, 0x2001..0x5FFF -> 3, else 1); used for the hit side obj+0x176	code 0x182C8 (docs/sections/damage.md)
+073840	cpu_ai_frame	per-frame CPU input generation for control kind 1 (obj+0x108 stick codes, button words 0x504DAC/0x504DB0)	call at 0x25CEC; run cpuai1 f2600 call order (docs/sections/cpuai.md)
+0769c0	cpu_ai_init	AI block 0x504D60.. init: difficulty x match multiplier -> 0x504DBC, per-machine table 0x72C80, per-stage table 0x73030, 0x72FA0	installed by 0x28160 for kind 1; code 0x769C0-0x76DD0; run cpuai2 (docs/sections/cpuai.md)
+0771c0	cpu_ai_sense	distance 0x504D60, bearings/sectors 0x504D64-0x504D70, aggression 0x504DC0/DC4, obstacle and flag words	code; run cpuai2 (0x504D60 == CPU obj+0x7C in cpuai3) (docs/sections/cpuai.md)
+0740c8	cpu_ai_period_tick	0x504DB4 += 1; when > 0x504DB8 both become -1, 0x504D9C = 0	raw decode 0x740C8-0x7411C; run cpuai2 (docs/sections/cpuai.md)
+074200	cpu_ai_sticks	movement pattern 0x504D94 -> obj+0x108 stick codes (switch 0x74248)	code; run cpuai2 writes at 0x74xxx/0x75xxx (docs/sections/cpuai.md)
+075490	cpu_ai_buttons	weapon pattern 0x504D98 + turbo rule -> button words 0x504DAC/0x504DB0	code 0x75490-0x75A80; runs cpuai2/cpuai3 (docs/sections/cpuai.md)
+073ad0	cpu_button_timers	AI button words -> obj+0x136..+0x143 button timers, dash latch and heat (kind 1 replacement of the player button code at 0x26F60)	call at 0x26F50; code compared with 0x270CC-0x27264 (docs/sections/cpuai.md)
+074138	angle_sector10	s16 angle -> sector 0..9	code 0x74138-0x741F0 (docs/sections/cpuai.md)
+075a90	cpu_ai_phase	phase 0x504D7C step at period end; sets 0x504DA4/0x504DA8, runs tactic or pause	code; run cpuai2 (docs/sections/cpuai.md)
+078a90	cpu_ai_run_tactic	tactic 0x504D80 -> routine table 0x78AAC (44 entries)	code (docs/sections/cpuai.md)
+083710	cpu_ai_next_tactic	choose next tactic 0x504D80 (and some weapon patterns) at period end	code 0x83710-0x839D4; run cpuai2 (docs/sections/cpuai.md)
+078870	cpu_ai_scan_slots	scan 32 slots at obj+0x200 of both robots -> flags 0x504E50	code 0x78870-0x78A00 (docs/sections/cpuai.md)
+0780a0	cpu_ai_probe_move	floor_query at the position projected along the movement pattern; returns 0/1/2	code (call 0x70320 at 0x78470) (docs/sections/cpuai.md)
+088de8	button_ring_store	store two button words into the 120-entry ring 0x561E90 (index 0x51C9B0 % 120)	code (docs/sections/cpuai.md)
+0f5c98	rng_next	multiplicative random number generator, state 0x5785D0, factor 0x5D588B65, 31 bits	code (docs/sections/cpuai.md)
+018fe0	mode3_new_game	resets stage index, play clock, round counter and other game variables; mode += 1	0x18FE0-0x19078 (docs/sections/stages.md)
+01aef0	gs11_count_round	state 11: adds round result 0x503AB0 to wins/losses/rounds, picks next state 21 / 31 / 33	0x1B078-0x1B330, runs f1/LB/M1 (docs/sections/stages.md)
+01b380	gs12_match_decide	state 12: after timer, next round (8), next stage (7/27/28/17), continue (13) or game over (15)	0x1B52C-0x1B86C, runs f1/LB/M1 (docs/sections/stages.md)
+0876c0	gs21_after_round	state 21: saves both robot objects, picks state 19 or 12 and its timer from the REPLAY AND POSING setting	0x8770C-0x87998, runs f1/LB (docs/sections/stages.md)
+096540	gs13_continue_init	state 13: continue timer 900, sound 0x1000/0x101C, state 14	0x9664C-0x96818 (docs/sections/stages.md)
+09a8a0	gs14_continue	state 14: 10-count of 90 frames, shot skips a count, coin resets, credit+start -> state 0, timeout -> 15	0x9BA28-0x9BC20, runs f1/stagesc1/LB (docs/sections/stages.md)
+01b870	gs15_game_over	state 15: -> state 25	0x1B870-0x1B88C (docs/sections/stages.md)
+0e5360	gs25_ranking_check	state 25: inserts matches won/lost into the 10-entry table 0x578460 (-> 23) or -> 26	0xE5370-0xE5700 (docs/sections/stages.md)
+01b890	gs26_game_over_init	state 26: sound 0x100D, timer 330, state 16	0x1B890-0x1B8CC (docs/sections/stages.md)
+01b8e0	gs16_game_over_wait	state 16: 330 frames or start -> mode 1 (attract), state 0	0x1B8E0-0x1B934, run f1 (docs/sections/stages.md)
+01b9d0	gs27_penalty_wait	state 27: counts 280 frames (sound 0x1342 every 64), clears 0x10000000 bit 0, state 7 at stage index 5	0x1B9D0-0x1BA54 (docs/sections/stages.md)
+003b10	credit_start	if credits >= 0x1D0002E+1 (or 0x1D00034 set) and start newly pressed: deduct, sound 0x111C, return 1	0x3B10-0x3B9C, run stagesc1 f7200 (docs/sections/stages.md)
+002330	backup_mirror	copies backup 0x1D00000..+0x20C to 0x1D0020C	0x2330 (docs/sections/stages.md)
+003120	backup_checksum	16-bit checksum (table 0x2F20) of g2 bytes from g0 with step g1; settings checksum at 0x1D00014	0x3120, 0x2594; Python reimplementation = stored 0xA002 (docs/sections/stages.md)
+028ef0	copro_upload	sets up the copro board, writes the SHARC program (ROM 0x16B58C, 0x2B1E u16) to FIFO 0x884000, then the start word 8	0x28F58-0x29014; run geom1 log 'copro: boot after 11038 program words' f14 (docs/sections/geom.md)
+070538	floor_map_select	n -> entry n of the 24-byte table 0x6F790: +0x14 goes out as cmd 0x40 (copro data-ROM window), +0/+4/+0xC are stored to 0x51BB24/0x51BB28/0x51BB20 (0x51BB24 is the plane table floor_height reads)	0x70538-0x70588; geom1 0x40 arg 5 at f935, 8 at f2276 (docs/sections/geom.md)
+06f910	floor_height_rec	same as floor_height (cmd 0x41 plane-index byte, then cmd 0x35 plane solve for y), and also returns the plane record's s16 at +0/+2 through *g2/*g3	0x6F96C-0x6FA04 (docs/sections/geom.md)
+0c6238	link_cn_fg_clear	writes 0 to CN 0x1A14000 and FG 0x1A14002	0xC6240, 0xC6248 (docs/sections/link.md)
+0c68f8	link_read_node_id	g0 = node id byte 0x1A10002	0xC6900; run linkreg1 (1 master, 2 slave) (docs/sections/link.md)
+0c6918	link_read_total_nodes	g0 = total nodes byte 0x1A10003	0xC6920; run linkreg1 (2) (docs/sections/link.md)
+0eba28	test_switch_pressed	g0 = 1 if 0x5023F0 bit 2 or 0x5024B4 bit 0	0xEBA30-0xEBA50 (docs/sections/link.md)
+0f6980	mem_copy	copy g2 bytes from g1 to g0 (quad/long/byte steps by alignment)	0xF6980-; uses 0x14C4-0x1520, 0x2330 (docs/sections/link.md)
+0278c8	link_put_opp_fields	copies robot-1 +0x3E..+0x50 to link block 0x503820..0x503830; in versus clears +0x4A/+0x4C and sets +0x46 = -1	0x278D0-0x27958 (docs/sections/link.md)
+0183f8	io4_queue_put	puts byte g0 in 16-entry queue 0x504C60 for I/O register 0x1C00008	0x18400-0x18430 (docs/sections/link.md)
+018448	io4_queue_send	sends one queued byte to 0x1C00008 and link block +0x22; when empty mirrors the partner's +0x22	0x18450-0x184C4 (docs/sections/link.md)
+037090	pre_act00_stand	action 0 pre-handler: +0x18E lock countdown, dash latch -> 31, stick -> 15/16	code (docs/sections/moves.md)
+037720	pre_act23_rise	rising: right shot -> +0x170=2, vy -= param+0x62C, sub-state 7, apex -> 24 or 27 (+0x180==15)	code; run movesja (docs/sections/moves.md)
+0377e0	pre_act24_fall	on floor -> 25, or 11 if inward levers + close flag	code; run movesja f2574 (docs/sections/moves.md)
+037a10	pre_act29_drop	action 29 on floor -> 25 or 11	code; run movesji f2470 (docs/sections/moves.md)
+037bc0	pre_act35_rise	rising pre-handler for action 35 (same as 0x37720)	code; run movesdja (docs/sections/moves.md)
+037c90	pre_act37_rise	rising pre-handler for action 37 (same as 0x37720)	code; run moveswbo (docs/sections/moves.md)
+037b20	pre_act33_to_walk	action 33 -> 16 when +0x174 != 0	code; run movesdha f2550 (docs/sections/moves.md)
+031c20	act35_dash_jump	jump taken out of a dash (outward levers during dash)	code; run movesdja (docs/sections/moves.md)
+0311c0	act29_drop	straight drop, vy = -param+0x618, from inward levers while rising	code; run movesjip (docs/sections/moves.md)

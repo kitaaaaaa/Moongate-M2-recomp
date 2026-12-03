@@ -854,6 +854,11 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   board 1 retired at f19603, board 0 then fought the CPU alone (0x504DBC = 216 = 30 x 8 x 18/20 in its first CPU
   fight, 960, 1728), board 1 rejoined at f24756 (after 3916 frames) and the versus resumed at f26962; board 0
   retired at f53548, board 1 fought the CPU (864, 1920, 1920) and board 0 rejoined at f61682.
+  Fix (user: P2 stopped playing after its break but still challenged): the coin alone puts the board back into the
+  game (rt1 f24756, challenge state 1), but the bot counted itself back only after a start press 100 frames later,
+  so it gave no input through that whole game (no bot log f19604-29419). Now the coin press ends the break and the
+  normal challenge handling takes over. Run rt2: board 1 rejoined at f26523 and its log resumes at f26543 (fight
+  f26973); board 0 rejoined at f60373, log from f60375.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

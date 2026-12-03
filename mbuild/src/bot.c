@@ -392,11 +392,11 @@ void bot_inputs(void)
             else {
                 if (!mode4) {
                     if (outwait > 0) outwait--;
-                    else {   /* coin (in0 bit 0), then start (bit 4) 100 frames later, repeated every 200 */
+                    else {   /* coin (in0 bit 0) every 200 frames; the coin alone enters the game (mode 4, challenge
+                              * state 1, run rt1 f24756), where the normal challenge handling takes over. Waiting for a
+                              * start press there left the first game unplayed (rt1 f24756-29418). */
                         static int jc;
-                        int c = jc++ % 200;
-                        if (c < 3) m2_inputs.in0 &= (uint8_t)~0x01;
-                        else if (c >= 100 && c < 103) { m2_inputs.in0 &= (uint8_t)~0x10; joined = 1; }
+                        if (jc++ % 200 < 3) { m2_inputs.in0 &= (uint8_t)~0x01; joined = 1; }
                     }
                 }
                 st = IDLE; t = 0; return;

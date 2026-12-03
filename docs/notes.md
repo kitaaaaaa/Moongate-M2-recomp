@@ -1037,6 +1037,33 @@ deck over the ocean, about f2180-2270) before state 5; a second shot press skips
   (coin f9000), the two pictures identical; hangar frame f2140 pixel-identical to the old build; the stage request at
   f2417 still loads the fight's row 29.
 
+## Relay set (MAME vonr, "Cyber Troopers Virtual-On - Relay (Japan)", MACHINE_NOT_WORKING; 2026-12-03)
+
+The user supplied vonr.7z (23 files). Against vonu (SHA-1): only the main program epr-18671.15 / epr-18672.16 differs
+(build string 96/03/25 13:02:35, vonu 96/01/16 16:14:59; 911740 of the low 1 MB bytes differ), plus epr-18022.ic2
+(64 KB, not in MAME's vonr nor anywhere in ref/mame; Z80 code: f3 ed 56 c3 00 01 = DI, IM 1, JP 0100h, ~5.7 KB used,
+IN/OUT ports 0x20-0x2E; which board it belongs to is **unknown**). All other ROMs are identical, including
+epr-18666/18667 (upper program, with the copro program at 0x16B58C), data, polygons, textures, sound and the link
+board's epr-18643a. The vonr program has no How to Play text (the vonu strings "LOCK-ON INDICATOR", "USE OBSTACLES"
+.. are absent).
+
+Build (local only, work/vonr/, git-ignored): copy of mbuild/src and tools with the program file names changed to
+epr-18671/18672 and launch_colours() switched off (its RAM addresses are vonu's); i960 recompiled from the vonr
+prog.bin; copro and sound objects reused from mbuild. Runs (work/vonr/runs):
+- No link (no M2_LINK): boots and runs the attract (f3000: 447 polygons, Temjin on a stage).
+- Linked, two vonr boards, or vonr as board 1 with a vonu board 0: stays on "THIS IS RELAY SITE / Checking Network
+  Now" (f300-4500, 0 polygons).
+- Code: 0xF19D0 calls 0xF19A0 (site byte 0x53070D = 3, STANDALONE) then 0xF1CF0, which sets 0x53070D = 0 (RELAY)
+  unconditionally and runs the network check 0xA2800: CN 0x1A14000 = 1, wait for FG 0x1A14002 bit 7, write the site
+  byte to link shared RAM 0x1A10001 (mode 0), then poll 0x1A10000 (0xA2C38) for 1 and read the node count 0x1A10003
+  (0xA2C78): 2 → "Network Total Nodes: 2", "Network Check Success" (node id 0x1A10002 → 0x530701, count → 0x530700);
+  other counts → "Illegal Nodes: %d". Site texts: 0 RELAY, 1 MASTER, 2 SLAVE, 3 STANDALONE, else "Illegal link_ID".
+- Link model: the port follows MAME's M2COMM simulation (ref/mame/m2comm.cpp), where a network forms only when one
+  board is master (FG = 1 or shared[1] = 1) and a relay "does nothing"; MAME's comment says EPR-18643(A) "seems to"
+  check shared[1]. The vonr program makes every cabinet a relay with FG 0, so in this model no board starts the node
+  count. How the real link firmware (Z80, epr-18643a; neither MAME nor the port runs it) assigns ids to relay nodes is
+  **not established**.
+
 ## Systems documented in separate sections (docs/sections/)
 
 Each section was written by one agent from the code and runs, then re-checked by a second agent. The checker

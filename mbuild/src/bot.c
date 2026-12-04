@@ -161,7 +161,7 @@ static int bomb_slot(int m, float *bx, float *bz, float *rad, int *agep)
     return -1;
 }
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
-enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT, LEAD };
+enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT, LEAD, WATARI };
 enum { MV_JUMP, MV_DODGE, MV_FDASH, MV_N };   /* every jump (turn, shot, dodge) shares MV_JUMP */
 static float bore[MV_N];
 static int bok(int m);
@@ -236,10 +236,14 @@ static struct { const char *n; float v; } G[] = {
      * than far_dist, sharing the forward-dash attack's cooldown and boredom rating, and fires from the dash like it. */
     { "fd_far", 1 },
     { "blast", 1 },   /* > 0.5: avoid enemy blasts (blast_eval) */
+    /* Watari dash (user, 2026-12-04: use the watari dash to change direction before firing in a dash; at random, when
+     * the shot won't land, when a shot is coming): share of planned dash shots that redirect at random (a chosen
+     * default, not a game value; not in tools/evolve.py's list, so the learners keep it) */
+    { "watari", 0.25f },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_BLAST, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_BLAST, G_WATARI, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
@@ -538,6 +542,60 @@ static int dash_lead(int side, int16_t *out)
     return 1;
 }
 
+/* Watari dash (measured, workflow wf_60dcbae8-7f5, every report re-checked; Temjin, docs/notes.md "Watari dash"):
+ * - opposite lever + turbo during a dash (phase +0x17E > 0, no dash shot yet: +0x174 == 0, 0x37AB4) gives action 32
+ *   for 23 frames (0x37B00). No shot and no turn in 32 (no shot code, +0x170 stays 0; turn gate word 0x33194 + act*16
+ *   is 0); the levers move the robot: speed (side-dash class 3.5, forward 3.2, back 2.0, param +0x56C / +0x570 /
+ *   +0x574) x the stick command, which ramps 0.0625 per frame for left / right and 0.078 for forward / back, up to
+ *   about 0.81-0.86, along the fixed yaw (robot_move 0x366B0-0x36804; runs wqav*). Turbo does not matter there.
+ * - on the first frame of action 0 after it, a stick + turbo press (the stick leaving neutral that frame, turbo pressed
+ *   at most 17 frames before) starts a dash in any direction the next frame (pre_act0 0x37090, latch 0x27554; wqcv*).
+ *   A stick held into action 0 walks instead; one frame early is lost. Dash shots fire normally in that dash.
+ * The bot steers during 32 toward the new dash for SLIDE_N frames, then leaves the levers neutral so the stick leaves
+ * neutral on the action-0 frame. */
+#define SLIDE_N 19
+/* displacement (robot frame: forward, right) of SLIDE_N steered frames of 32 toward side s (1 right, -1 left, 0
+ * forward) after a dash of class speed spd, then the measured decay after release (wqav: 0.66 -> 0.55, 0.45, 0.34,
+ * 0.24, i.e. x 0.83 0.68 0.52 0.36), at opponent distance d (commands x0.7 below 70, x(0.7 + (d-70)/100) to 100; speed
+ * x (d+130)/200 below 70, 0x366BC). The cancel press's own push (about 2.9, wqav) is left out. */
+static void slide_disp(int s, float spd, float d, float *fw, float *rt)
+{
+    float ramp = s ? 0.0625f : 0.078f, cap = s ? 0.81f : 0.86f, k = d < 70 ? 0.7f : d < 100 ? 0.7f + (d - 70) / 100 : 1;
+    if (d < 70) spd *= (d + 130) / 200;
+    float sum = 0, c = 0;
+    for (int i = 1; i <= SLIDE_N; i++) { c = ramp * i; if (c > cap) c = cap; sum += spd * c * k; }
+    sum += spd * c * k * (0.83f + 0.68f + 0.52f + 0.36f);
+    *fw = s ? 0 : sum; *rt = (float)s * sum;
+}
+/* the new dash for a watari from side cur (dash class speed spd): the side among right / left / forward other than cur
+ * (only side `only` when it is not 99) whose slide end and dash midpoint (the dash from the bot's own samples, the yaw
+ * fixed) have the opponent within the lock angle of the yaw (kept to 0x17FF while locked, set only within 0x1FF:
+ * aim_block.md; run wt1: 7 of 12 redirected dashes had no lock and did not fire with 0x17FF alone) and in sight from
+ * the midpoint; the closest in angle, or a random one of those when rnd >= 0. -2: none. */
+static int watari_pick(int cur, float spd, float rnd, int only)
+{
+    static const int cand[3] = { 1, -1, 0 };
+    int ok[3], n = 0, best = -2, be = 0x8000;
+    float x = rf(P + 0x8), z = rf(P + 0x10), ox = rf(O + 0x8), oz = rf(O + 0x10), d = rf(P + 0x7C);
+    int16_t yaw = rs(P + 0x184);
+    float h = yaw * 3.14159265f / 32768.0f, fx = -sinf(h), fz = cosf(h), rx = cosf(h), rz = sinf(h);
+    for (int i = 0; i < 3; i++) {
+        int s = cand[i], k = s > 0 ? 1 : s < 0 ? 2 : 0;
+        if (s == cur || !dn[k] || (only != 99 && s != only)) continue;
+        float sf, sr; slide_disp(s, spd, d, &sf, &sr);
+        float f = sf + 0.5f * dsum[k][0] / dn[k], rr = sr + 0.5f * dsum[k][1] / dn[k];
+        float mx = x + f * fx + rr * rx, mz = z + f * fz + rr * rz, sx = x + sf * fx + sr * rx, sz = z + sf * fz + sr * rz;
+        int e = (int16_t)(bearing(mx, mz, ox, oz) - yaw); if (e < 0) e = -e;
+        int es = (int16_t)(bearing(sx, sz, ox, oz) - yaw); if (es < 0) es = -es;
+        int lim = rb(P + 0xA0) ? 0x17FF : 0x1FF;
+        if (e > lim || (rb(P + 0xA0) && es > 0x17FF) || !los_pts(mx, mz, rf(P + 0xC) + G[G_LOSH].v, ox, oz, rf(O + 0xC) + G[G_LOSH].v)) continue;
+        ok[n++] = s;
+        if (e < be) { be = e; best = s; }
+    }
+    if (rnd >= 0 && n) return ok[(int)(rnd * n) % n];
+    return best;
+}
+
 void bot_inputs(void)
 {
     static int on = -1;
@@ -545,6 +603,7 @@ void bot_inputs(void)
     static int16_t lead_ang; static int dk = -1, dmeas; static float dx0, dz0, dh0;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
     static int covtry;
+    static int wchain, wrand, wnew, wn32;   /* watari: done in this dash chain, random draw, new side, frames in 32 */
     static int csteer, jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
     static const char *qtest;
     static float jy0;
@@ -932,8 +991,24 @@ void bot_inputs(void)
         if (t > 40) st = IDLE;
         break;
     case DASH:   /* side dash, 3-frame press; shoot from the dash when aimed; cancel once no shot is coming */
+        if (t == 1) { wchain = 0; wrand = rnd < G[G_WATARI].v; }   /* a new dash (the watari's own dash enters at t 2) */
         if (t <= 3) { uint8_t d = (side > 0 ? LV_RIGHT : side < 0 ? LV_LEFT : LV_UP) | LV_TURBO; l |= d; r |= d; }
-        else if ((side == 0 || G[G_DASHSHOT].v > 0.5f) && act == 31 && phase > 0 && aimed && !shotlock && phase <= 3) {
+        else if (!v2 && !wchain && G[G_DASHSHOT].v > 0.5f && act == 31 && phase >= 1 && phase <= 3 && rs(P + 0x174) == 0 &&
+                 !shotlock && (rb(P + 0x1DE) & 1) && !odown) {
+            /* watari before the dash shot (user: at random, when the shot won't land, when a shot is coming) */
+            int ns = -2, why = 0;
+            if (tc >= 0 && dside != side) { ns = watari_pick(side, rf(P + 0x1C4), -1, dside); why = 1; }   /* a shot is coming: dodge side, if its shot lands */
+            else if (!aimed) { ns = watari_pick(side, rf(P + 0x1C4), -1, 99); why = 2; }              /* won't land */
+            else if (wrand) { ns = watari_pick(side, rf(P + 0x1C4), rnd, 99); why = 3; }              /* at random */
+            if (ns != -2) {
+                if (log) fprintf(log, "%llu watari: why %d side %d -> %d\n", (unsigned long long)m2.frame, why, side, ns);
+                wchain = 1; wnew = ns; wn32 = 0; st = WATARI; t = 0;
+                dk = -1;   /* this dash ends in the cancel: no displacement sample */
+                uint8_t d = (side > 0 ? LV_LEFT : side < 0 ? LV_RIGHT : LV_DOWN) | LV_TURBO; l |= d; r |= d;   /* the cancel, first frame */
+                break;
+            }
+        }
+        if (t > 3 && (side == 0 || G[G_DASHSHOT].v > 0.5f) && act == 31 && phase > 0 && aimed && !shotlock && phase <= 3) {
             fire = 3; shotlock = (int)G[G_DASHLOCK].v;
         }
         if (side && t > 3 && act == 31 && phase > 0 && safe > G[G_DSAFE].v && t > G[G_DT].v) { st = DASHCANCEL; t = 0; }
@@ -967,6 +1042,17 @@ void bot_inputs(void)
                 if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
             }
         }
+        break;
+    case WATARI:   /* cancel (opposite + turbo) -> 32; steer toward the new dash SLIDE_N frames, then neutral; on the first
+                      action-0 frame stick + turbo for the new dash (DASH continues the press and fires from it) */
+        if (t <= 2) { uint8_t d = (side > 0 ? LV_LEFT : side < 0 ? LV_RIGHT : LV_DOWN) | LV_TURBO; l |= d; r |= d; }
+        else if (act == 32) {
+            if (++wn32 <= SLIDE_N) { uint8_t d = wnew > 0 ? LV_RIGHT : wnew < 0 ? LV_LEFT : LV_UP; l |= d; r |= d; }
+        } else if (act == 0 && wn32 > 0) {
+            side = wnew; st = DASH; t = 1;
+            uint8_t d = (side > 0 ? LV_RIGHT : side < 0 ? LV_LEFT : LV_UP) | LV_TURBO; l |= d; r |= d;
+        } else if (act != 31) { st = IDLE; t = 0; }   /* hit, or the cancel did not take */
+        if (st == WATARI && t > 40) { st = IDLE; t = 0; }
         break;
     case DASHCANCEL:   /* opposite direction + turbo -> action 32 */
         if (t <= 3) { uint8_t d = (side > 0 ? LV_LEFT : LV_RIGHT) | LV_TURBO; l |= d; r |= d; }

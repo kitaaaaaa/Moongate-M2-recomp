@@ -1400,3 +1400,33 @@ re-checked by a second agent; scratch work/scratch/vrcol).
   col0-col14 (work/runs/temjin_colours.png). PS2 Temjin colour 3 changes only the white ramp (to dark grey) and keeps
   the blue and red ones, so it only darkens the parts drawn with that ramp. PC colour 0 is the arcade's side-0 pair on
   both sides, so for a side-0 player it looks like colour 0.
+
+## Watari dash before a dash shot (2026-12-04)
+
+User: use the watari dash to change direction before firing in a dash (the dash path; when: at random, when the shot
+won't land, when a shot is coming). Measured first (workflow wf_60dcbae8-7f5, three questions, each report re-checked
+by a second agent; Temjin, open ground; runs wqK*, wqav*, wqbv*, wqcv*):
+- Cancel: opposite lever + turbo during a dash with phase +0x17E > 0 and +0x174 == 0 (no dash shot yet, 0x37AB4) gives
+  action 32 (0x37B00) for 23 frames (side dash; 29-30 frames seen after forward dashes in the bot runs). A 1-frame
+  press is enough. A dash shot before the cancel blocks it (wqbvRP).
+- In 32: no shot (no shot code; +0x170 stays 0 and every shot start needs +0x170 == 1, 0x387EC..0x38B34; a latch
+  landing in 32 or on the first action-0 frame is lost) and no turn (turn gate word 0x33194 + act*16 is 0 for 31-34).
+  The levers move the robot (robot_move stick path 0x366B0-0x36804, +0x3C not used): dash-class speed (3.5 side, 3.2
+  forward, 2.0 back) x the stick command, which ramps 0.0625 per frame (left / right) or 0.078 (forward / back) to about
+  0.81-0.86, along the fixed yaw; turbo makes no difference. Totals over 23 frames: right 48.27, left 37.94, forward
+  40.74, back 45.24, none 2.90 (the cancel's own push). A lever first pressed mid-32 ramps from 0.
+- Re-dash: action 32 cannot dash (no pre-handler). On the first action-0 frame (pre_act0 0x37090; latch 0x27554: turbo
+  timer > 0xEE with the previous-frame sticks neutral) a stick + turbo press dashes the next frame, any of the four
+  directions; turbo may be pressed up to 17 frames earlier, the stick must leave neutral that frame; one frame early
+  is lost; a stick held into action 0 walks (15, 34, then 31 23 frames later). Dash shots fire normally in that dash.
+- Bot (bot.c state WATARI, gene "watari" 0.25 = share of dashes that redirect at random, a chosen default): in DASH,
+  phases 1-3, before any dash shot, R ready and the shot lock free: a coming shot (the threat side), not aimed, or the
+  random draw starts a watari: cancel, steer toward the new dash SLIDE_N = 19 frames, neutral, then stick + turbo on
+  the action-0 frame; one per dash chain; the cancelled dash gives no displacement sample. The new side
+  (watari_pick): right / left / forward other than the current one whose slide end and dash midpoint (slide by the law
+  above, dash from the bot's own samples) keep the opponent within the lock angle (0x17FF while locked, 0x1FF to set
+  it) and in sight; a coming shot uses only the dodge side.
+- Runs: wt1 (lock test 0x17FF only): 12 watari, 7 redirected dashes without the lock, none of those fired. wt2 / wt3
+  (lock rule above): 10 watari, 9 of the redirected dashes locked, 4 fired a dash shot; of the others 1 had no line of
+  sight, 1 lost the lock during the slide, 1 hit in the new dash, 1 hit during 32 (hp 496 -> 296), 1 KO, 1 dash ended
+  by the round. Only Temjin's speeds were measured; other machines use the same code with their own params.

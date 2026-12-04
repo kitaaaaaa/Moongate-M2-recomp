@@ -939,6 +939,16 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   stopped by the jump rating (jump shots and jump dodges still are), and the stick-turn fallback above jump_ad is
   removed again. Runs jt12 (Temjin) / jt13 (Raiden): no walking frames left more than 4096 off with nothing turning
   (59 / 62 in jt10 / jt11), jump turns 13 / 17, no stick turn above 4096; hp 180/602 and 1090/1000 (single runs).
+  User (2026-12-04): at close range the bots jump-cancelled to line up so much they were open to attack; small turns
+  and aiming belong to the stick turn (which can shoot at the same time), jump cancels to big corrections. The lock is
+  kept up to an error of 0x17FF (above), but the jump turn started at jump_ad (4096) whether locked or not, and
+  nothing turned while locked. Now the jump turn starts only when unlocked, and while locked the bot stick-turns
+  (turn_choice at P locked) once the error is past 0x1FF, added to the walk (forward: the turning side's lever lets
+  go). Runs jt0/jt1 (Temjin v Raiden), joa/jna (Fei-Yen v Viper2), job/jnb (Apharmd v Belgdor), old / new build,
+  14000 frames each: jump turns 169 -> 101, started while locked 105 -> 21, damage taken in a jump turn or the 30
+  frames after it 3412 -> 1625; the locked share of fight frames 83.7% -> 80.6%. In the locked turn frames the yaw
+  moved toward obj+0x84 in 1384 of 1388 (jt1); the error still grew in about half of them (the opponent circling
+  close). Most lock losses left happen in dashes (31) and guard attacks (14), where the stick turn does not act.
 - Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, jump only
   as a last resort). Locked, no line of sight, action 0/16: the ready guard attack with the highest guard weight
   (levers inward + shot, action 14), else a side dash toward detour_side, else walk the detour while the shot lock

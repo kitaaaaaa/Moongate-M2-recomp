@@ -786,7 +786,7 @@ void bot_inputs(void)
             br = 6;
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
             bore[MV_JUMP] += 1;
-        } else if (ad > G[G_JUMPAD].v && ground) {   /* off target: jump to turn onto it (user: allowed while walking;
+        } else if (ad > G[G_JUMPAD].v && ground && !lock) {   /* locked: the stick turn below (user, 2026-12-04) */   /* off target: jump to turn onto it (user: allowed while walking;
             * outward levers start the jump in action 0 and 15-17, 0x381E4, moves.md). Outside the boredom rating (user:
             * jump turning cannot affect boredom, it is a critical strategy) */
             br = 7;
@@ -856,6 +856,18 @@ void bot_inputs(void)
                 else { l |= LV_UP; r |= LV_UP; }
             } else if (!strafing) { l |= LV_UP; r |= LV_UP; }   /* close in: both levers up */
             else if (side > 0) { l |= LV_RIGHT; r |= LV_RIGHT; } else { l |= LV_LEFT; r |= LV_LEFT; }
+            /* user (2026-12-04): small turns and aiming with the stick turn, which can shoot at the same time; jump
+             * cancels only for big corrections. Locked, the error may drift to 0x17FF before the lock drops (aim_block.md);
+             * before, the jump turn took it over jump_ad while still locked (run jt0: 19 of Raiden's 29 jump turns, 7 of
+             * Temjin's 14). Now, locked, the bot stick-turns once the error is past the lock's set window 0x1FF, adding
+             * the turn to the walk: raise the yaw = left lever down / right up (aim_block.md), so while walking forward
+             * one lever lets go instead. */
+            if (!csteer && !v2 && G[G_TURN].v > 0.5f && lock && ad > 0x1FF && ground) {
+                turn = turn_choice(diff, PM_LOCK);
+                if (turn && (l & LV_UP) && (r & LV_UP)) { if (turn > 0) l &= (uint8_t)~LV_UP; else r &= (uint8_t)~LV_UP; }
+                else if (turn > 0) { l |= LV_DOWN; r |= LV_UP; }
+                else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
+            }
         }
         break;
     case JUMP:   /* outward for 3 frames, then wait for 23 and the turn */

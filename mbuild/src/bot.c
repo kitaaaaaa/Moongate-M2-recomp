@@ -162,7 +162,7 @@ static int bomb_slot(int m, float *bx, float *bz, float *rad, int *agep)
 }
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
 enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT, LEAD, WATARI };
-enum { MV_JUMP, MV_DODGE, MV_FDASH, MV_N };   /* every jump (turn, shot, dodge) shares MV_JUMP */
+enum { MV_JUMP, MV_DODGE, MV_FDASH, MV_CCC, MV_CCR, MV_CCL, MV_CCG, MV_N };   /* every jump (turn, shot, dodge) shares MV_JUMP; MV_CC*: close attacks C / R / L / side guard attack */
 static float bore[MV_N];
 static int bok(int m);
 
@@ -240,10 +240,19 @@ static struct { const char *n; float v; } G[] = {
      * the shot won't land, when a shot is coming): share of planned dash shots that redirect at random (a chosen
      * default, not a game value; not in tools/evolve.py's list, so the learners keep it) */
     { "watari", 0.25f },
+    /* Close combat (user, 2026-12-04: not aggressive enough; read the yellow gauges for the close attacks available
+     * and use them, not one weapon repeatedly; the strafe that circles the opponent; the side-moving guard attacks).
+     * Weights of the close options, from the measured damage per second (workflow wf_0aad7e02-e94, Temjin: C close
+     * action 4 350 + knockdown in 65 frames 323/s; side guard attack C close action 14 350 in 78 frames 269/s; R close
+     * action 2 250 in 69 frames 217/s; L close: Temjin's L uses R's routine 0x4D240, damage not measured, R's value) */
+    { "cc_c", 1.0f }, { "cc_g", 0.83f }, { "cc_r", 0.67f }, { "cc_l", 0.67f },
+    /* Dash centre weapon (user: encourage more dash C use): share of dashes that fire C when C is ready (a chosen
+     * default, not a game value); C is also used when R is not ready */
+    { "dash_c", 0.5f },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_BLAST, G_WATARI, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_BLAST, G_WATARI, G_CCC, G_CCG, G_CCR, G_CCL, G_DASHC, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
@@ -603,7 +612,7 @@ void bot_inputs(void)
     static int16_t lead_ang; static int dk = -1, dmeas; static float dx0, dz0, dh0;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
     static int covtry;
-    static int wchain, wrand, wnew, wn32;   /* watari: done in this dash chain, random draw, new side, frames in 32 */
+    static int wchain, wrand, wnew, wn32, dashc;   /* watari: done in this dash chain, random draw, new side, frames in 32 */
     static int csteer, jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
     static const char *qtest;
     static float jy0;
@@ -828,7 +837,14 @@ void bot_inputs(void)
     float bland = mid == 0 ? 90.0f : 157.5f;
     int inblast = usebomb && dist <= bland + 73.0f;   /* user: your own shots cannot hurt you, so point blank is fine */
 
-    int close = (rb(P + 0x1DD) | rb(P + 0x1DE)) & 2;   /* close-range bit1 of R or L (Temjin ranges 55 / 15; C 100 left out, weapons.md) */
+    /* close-range bit1 = the yellow gauge (HUD 0x9DD00 draws the full pulsing yellow bar when bit1 of the ready byte is
+     * set; set by the gauge routine when distance <= range, angle <= the machine's limit, |height diff| < 9 and the
+     * close routine exists: workflow wf_0aad7e02-e94). C's bit1 only on Temjin (100) and Apharmd (140). */
+    int rb1 = rb(P + 0x1DE) & 2, lb1 = rb(P + 0x1DD) & 2, cb1 = rb(P + 0x1DF) & 2;
+    int close = rb1 || lb1 || cb1;
+    /* dash C usable: C bit0, and for Temjin its C slot 6 free (a busy slot spends the heat with no shot: runs dv_N3 /
+     * dv_N4); other machines' C slots are not measured, so bit0 only */
+    int cuse = cready && (mid != 0 || rb(P + 0x200 + 6 * 0x20) == 0);
     cqt = act == 11 ? cqt + 1 : 0;
     switch (st) {
     case IDLE:
@@ -844,10 +860,55 @@ void bot_inputs(void)
             if ((act == 0 || act == 16) && ++jtt > 120) { st = JSHOT; t = 0; jtt = 0; jfired = 0; }
         } else if (!v2 && G[G_CQ].v > 0.5f && close && los && !odown && (ground || act == 11)) {
             br = 1;
-            l |= LV_RIGHT; r |= LV_LEFT;   /* guard: levers inward */
-            if (act == 11 && cqt > G[G_CQHOLD].v && !shotlock) {   /* counter from the guard: R or L with its close bit */
-                if (rb(P + 0x1DE) & 2) { fire = 3; shotlock = (int)G[G_SHOTLOCK].v; }
-                else if (rb(P + 0x1DD) & 2) { firel = 3; shotlock = (int)G[G_SHOTLOCK].v; }
+            /* close combat: attack with a yellow option at once (measured, workflow wf_0aad7e02-e94: from a stand or
+             * a walk, shot state +0x170 == 1; R bit1 -> action 2, L bit1 -> action 3, both shots with C bit1 ->
+             * action 4 (0x37E10 press code); a fresh inward + shot while walking sideways -> action 14, which keeps
+             * sliding, the melee C variant with C bit1). The pick: the highest weight among the options not bored
+             * of (each use adds 1 to its rating, so the attacks rotate instead of one repeated). With no attack:
+             * guard (levers inward) when a shot is coming, else circle: a sideways walk plus the stick turn toward the
+             * opponent (both levers sideways, one up / one down; runs sv_T1-T3: a locked circle at distance 57-70,
+             * about 0.6-0.76 degrees per frame around the opponent). */
+            /* review (workflow wf_99d91415-0e9): C close from a sideways walk lunged and missed (av_swC), from a stand
+             * / a forward walk it hit (av_cC): no C close while walking sideways, the circle stops for it (below); the
+             * side guard attack (action 14) needs that weapon's bit0 (0x3830C / 0x38368 / 0x383C4) and is the R / L /
+             * C one with the highest guard weight (the existing w_gr / w_gl / w_gc; av_sL: L's slide shot hit 180,
+             * av_sC: the C melee from a sideways walk slid out and missed) */
+            int pick = -1, gch = -1;
+            {
+                int grdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready };
+                float gb = 0.1f;
+                for (int o = 3; o < 6; o++) if (grdy[o - 3] && wweight(o, mid) > gb) { gb = wweight(o, mid); gch = o - 3; }
+            }
+            int cwant = cb1 && bok(MV_CCC) && G[G_CCC].v > 0.1f;
+            if (lock && shot == 1 && !shotlock && !fire && !firel && !firec && (ground || act == 11)) {
+                float best = 0.1f;
+                const int mv[4] = { MV_CCC, MV_CCR, MV_CCL, MV_CCG };
+                float w[4] = { G[G_CCC].v, G[G_CCR].v, G[G_CCL].v, G[G_CCG].v };
+                int ok[4] = { cb1 && act != 11 && act != 16, rb1, lb1, gch >= 0 && act == 16 && !bx_guard };
+                for (int o = 0; o < 4; o++) if (ok[o] && bok(mv[o]) && w[o] > best) { best = w[o]; pick = o; }
+                if (pick < 0)   /* all bored: the best available anyway */
+                    for (int o = 0; o < 4; o++) if (ok[o] && w[o] > 0.1f && (pick < 0 || w[o] > w[pick])) pick = o;
+                if (pick == 0) firec = 3;
+                else if (pick == 1) fire = 3;
+                else if (pick == 2) firel = 3;
+                else if (pick == 3) { if (gch == 0) fire = 3; else if (gch == 1) firel = 3; else firec = 3; guard = 4; }
+                if (pick >= 0) {
+                    bore[mv[pick]] += 1; shotlock = (int)G[G_SHOTLOCK].v;
+                    if (log) fprintf(log, "%llu close attack %d (r %d l %d c %d) dist %.0f\n", (unsigned long long)m2.frame, pick, rb1 != 0, lb1 != 0, cb1 != 0, dist);
+                }
+            }
+            if (act == 11 && pick != 3) { l |= LV_RIGHT; r |= LV_LEFT; }   /* in the guard: keep it (the counter from the guard is R / L with inward held, av_g11R) */
+            else if (pick < 0 && !fire && !firel && !firec) {   /* not while an attack press runs: inward + shot would be the guard attack */
+                if (tc >= 0) { l |= LV_RIGHT; r |= LV_LEFT; }   /* shot coming: guard, levers inward */
+                else if (ground && (!lock || (cwant && shot == 1 && !shotlock))) {   /* unlocked: stand and turn to set the lock (the attacks need it); C close next: stand for it */
+                    turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), lock ? PM_LOCK : ad <= 0x17FF ? PM_WIN : PM_OUT);
+                    if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
+                } else if (ground) {
+                    if (++strafe > G[G_STRAFE].v) { strafe = 0; side = -side; }
+                    uint8_t d = side > 0 ? LV_RIGHT : LV_LEFT; l |= d; r |= d;
+                    turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), lock ? PM_LOCK : ad <= 0x17FF ? PM_WIN : PM_OUT);
+                    if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
+                }
             }
         } else if (!v2 && tc >= 0 && blockable && cready && lock && shot == 1 && !shotlock && (act == 0 || act == 16)) {
             br = 2;
@@ -863,8 +924,8 @@ void bot_inputs(void)
             else if (bok(MV_DODGE)) { st = DASH; t = 0; side = dside; bore[MV_DODGE] += 1; }
             else if (dside > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }
             else if (dside < 0) { l |= LV_LEFT; r |= LV_LEFT; }
-        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && !bx_dash && bok(MV_FDASH) && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
-                   dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
+        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && !bx_dash && bok(MV_FDASH) && lock && los && !odown && ((rb(P + 0x1DE) & 1) || cuse) && shot == 1 &&
+                   dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {   /* R or C ready (above) */
             br = 4;
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
             if (G[G_TURN].v > 0.5f && dash_lead(side, &lead_ang)) st = LEAD;
@@ -991,10 +1052,10 @@ void bot_inputs(void)
         if (t > 40) st = IDLE;
         break;
     case DASH:   /* side dash, 3-frame press; shoot from the dash when aimed; cancel once no shot is coming */
-        if (t == 1) { wchain = 0; wrand = rnd < G[G_WATARI].v; }   /* a new dash (the watari's own dash enters at t 2) */
+        if (t == 1) { wchain = 0; wrand = rnd < G[G_WATARI].v; dashc = (float)((rng >> 4) & 0xFFF) / 4096.0f < G[G_DASHC].v; }   /* a new dash (the watari's own dash enters at t 2) */
         if (t <= 3) { uint8_t d = (side > 0 ? LV_RIGHT : side < 0 ? LV_LEFT : LV_UP) | LV_TURBO; l |= d; r |= d; }
         else if (!v2 && !wchain && G[G_DASHSHOT].v > 0.5f && act == 31 && phase >= 1 && phase <= 3 && rs(P + 0x174) == 0 &&
-                 !shotlock && (rb(P + 0x1DE) & 1) && !odown) {
+                 !shotlock && ((rb(P + 0x1DE) & 1) || cuse) && !odown) {
             /* watari before the dash shot (user: at random, when the shot won't land, when a shot is coming) */
             int ns = -2, why = 0;
             if (tc >= 0 && dside != side) { ns = watari_pick(side, rf(P + 0x1C4), -1, dside); why = 1; }   /* a shot is coming: dodge side, if its shot lands */
@@ -1009,7 +1070,10 @@ void bot_inputs(void)
             }
         }
         if (t > 3 && (side == 0 || G[G_DASHSHOT].v > 0.5f) && act == 31 && phase > 0 && aimed && !shotlock && phase <= 3) {
-            fire = 3; shotlock = (int)G[G_DASHLOCK].v;
+            /* dash C (user: more dash centre weapon use): both shots with C bit0 ready, by the drawn share or when R is
+             * not ready (the dash request takes C first: 0x31518-0x31590, measured dv_*: phases 0-3) */
+            if (cuse && (dashc || !(rb(P + 0x1DE) & 1))) firec = 3; else fire = 3;
+            shotlock = (int)G[G_DASHLOCK].v;
         }
         if (side && t > 3 && act == 31 && phase > 0 && safe > G[G_DSAFE].v && t > G[G_DT].v) { st = DASHCANCEL; t = 0; }
         else if (t > 3 && act != 31 && act != 34) st = IDLE;

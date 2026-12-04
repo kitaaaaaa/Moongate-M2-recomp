@@ -1430,3 +1430,37 @@ by a second agent; Temjin, open ground; runs wqK*, wqav*, wqbv*, wqcv*):
   (lock rule above): 10 watari, 9 of the redirected dashes locked, 4 fired a dash shot; of the others 1 had no line of
   sight, 1 lost the lock during the slide, 1 hit in the new dash, 1 hit during 32 (hp 496 -> 296), 1 KO, 1 dash ended
   by the round. Only Temjin's speeds were measured; other machines use the same code with their own params.
+
+## Close combat and the dash C (2026-12-04)
+
+User: bots should read the yellow close-range gauges and use those attacks, use all of them (not one weapon over and
+over), circle the opponent, use the side guard attacks more, and use the dash centre weapon more. Measured first
+(workflow wf_0aad7e02-e94, each report re-checked by a second agent; runs cca*, ccs*, ccd*, sv_*, dv_*):
+- Yellow gauge = bit 1 of +0x1DE (R) / +0x1DD (L) / +0x1DF (C), set by range and angle per machine; C bit 1 only on
+  Temjin (100) and Apharmd (140). Close attacks need shot state +0x170 == 1: R bit 1 gives action 2 (lunge, 250, 69
+  frames; no lunge without the lock, 0x2F094), L bit 1 action 3, C bit 1 with both shots action 4 (350 + knockdown,
+  65 frames). From the guard (action 11) R / L give action 12, then 2.
+- Guard attack (action 14): a fresh inward press (timer > 0xF9) + shot, needs that weapon's bit 0; C bit 1 gives its
+  melee variant. From a sideways walk action 14 slides; L's slide shot hit (av_sL), the C melee and the C close attack
+  from a sideways walk missed (av_sC, av_swC); from a stand / forward walk C close hit (av_cC).
+- Circling: there is no circling mechanic. A sideways walk with a stick turn on top (both levers sideways, one up, one
+  down) circles; the walk follows the yaw (0x366B0), the turn is 120-150 units / frame inside +-0x17FF, 640 outside.
+  A clean locked circle settles at distance 57-70 (sv_T3: 103 deg in 160 frames); closer in the lock drops. A side
+  dash does not turn (actions 31 / 34 move along +0x3C).
+- Dash C: the game takes C first in action 31, phases 0-3, with C bit 0 (0x31518). Temjin: kind 14 / 15 in slot 6,
+  20 damage; Raiden 4 x 100; Fei-Yen 180. With Temjin's slot 6 busy the heat is spent and no shot comes out (dv_N3 /
+  dv_N4). Other machines' slots: not measured. Machines with cost = max (Viper2, Raiden, Dorkas, Fei-Yen,
+  Bal-Bas-Bow) get no C until heat is 0.
+- Bot (bot.c): at close range (any yellow gauge), locked, shot state 1: picks among the available close attacks (C
+  close, R, L, side guard attack) by weight (genes cc_c 1.0, cc_r 0.67, cc_l 0.67, cc_g 0.83, chosen defaults) with
+  the existing boredom count so the same move is not repeated; no C close in the guard or while walking sideways (it
+  stands for it); the side guard attack uses the ready weapon with the highest guard weight. Otherwise: shot coming,
+  guard; unlocked, stand and turn until locked; else circle (sideways + stick turn). In a dash it presses C (gene
+  dash_c 0.5 share of dashes, else when R is not ready) when C is usable: C bit 0 and, for Temjin, slot 6 free; the
+  forward-dash and watari entries accept R ready or C usable.
+- Runs (20000 frames, VERY HARD backups; base = before, ccf = this): picks / actions 2-3-4-14 / damage dealt
+  - Temjin vs Raiden: base 0 picks, 1/0/0/20, 5388 and 2/0/0/23, 4512; ccf03 8 picks (C 5, R 2, guard 1), 2/1/5/12,
+    6182 and 8 picks (C 3, R 4, L 1), 4/0/3/13, 4685.
+  - Apharmd vs Dorkas: base 3/0/5/6, 4500 and 6/0/1/5, 3623; ccf64 52 picks (C 27, R 17, L 3, guard 5), 15/4/27/15,
+    4569 and 28 picks (C 15, R 7, L 3, guard 3), 7/3/15/12, 5766.
+  - Dash C presses: base 0, ccf 9-15 per bot.

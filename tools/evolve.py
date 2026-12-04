@@ -90,6 +90,13 @@ def write_genes(path, g):
             f.write(f'{n} {g[n]}\n')
 
 
+def fight_score(dealt, taken, won, lost, kos, ko_bonus):
+    """the score of one or more fights from their totals (also used by tools/learn.py)"""
+    timeover = max(0, won - kos)
+    # user: being brave beats running away (damage taken counts half); a quick KO is cooler than a win on time
+    return dealt - 0.5 * taken + 700 * min(kos, won) + ko_bonus + 200 * timeover - 500 * lost
+
+
 def score(botlog, wlog):
     dealt = taken = 0
     po = pp = None
@@ -122,9 +129,7 @@ def score(botlog, wlog):
             if len(w) >= 6 and w[0] == 'W' and w[3] == '00503ab0':
                 won += w[5] == '00000003'
                 lost += w[5] == '00000004'
-    timeover = max(0, won - kos)
-    # user: being brave beats running away (damage taken counts half); a quick KO is cooler than a win on time
-    sc = dealt - 0.5 * taken + 700 * min(kos, won) + ko_bonus + 200 * timeover - 500 * lost
+    sc = fight_score(dealt, taken, won, lost, kos, ko_bonus)
     return sc, dict(dealt=dealt, taken=taken, won=won, lost=lost, ko=kos, ko_bonus=round(ko_bonus))
 
 

@@ -867,6 +867,24 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   Temjin vs Apharmd, VERY HARD): board 1 out f20994-34521 (13527 frames), board 0 out f62301-71250 (8949; rz1 /
   rt1 took 3916). Both coins landed on the partner's continue screen; the partner continued, went to the challenge
   screen (status 0x21) and a versus followed (both 0x31, result 0x40 / 0x41).
+- Learning while playing (user, 2026-12-04: the bots should learn as they play, not only in evolve.py runs; the pool
+  starts from the current defaults, each gene set plays 4 fights in turn, one pool per board). Before this the watch
+  windows used fixed default genes; only the boredom ratings changed during play. M2_BOTLEARN=<dir> (bot.c
+  learn_tick): at each fight start (state 10) the bot reloads <dir>/genes.txt when its time stamp changed ("gen",
+  "member", then the genes); after each fight it appends to <dir>/results.txt: frame, gen, member, damage dealt and
+  taken (obj+0x1D0 drops over the fight frames), KO, frames to the KO, result (0x503AB0 = 3 won / 4 lost one frame
+  after the fight state ends, at state 0x15: runs bx03 (versus) and lc0 (CPU)), own and opponent machine, versus.
+  tools/learn.py <dir> keeps the pool (state.json): the defaults plus 7 copies mutated at 0.5 (evolve.py's start),
+  each member scored by the mean of evolve.py's fight score (now evolve.fight_score) over its fights; after all 8,
+  the better half stays and breeds the rest (evolve.py's rule). Only the genes in evolve.py GENES change (fd_far,
+  blast, cover, the C steer genes stay at their defaults). log.tsv: "fight" and "fit" lines. watch.ps1 starts a
+  learner per board (work/play/b0/learn, b1/learn) before the boards.
+  - Run lrn1 (120000 frames, Temjin vs Raiden, VERY HARD, retire on): both boards finished generation 0 (38 / 39
+    fights; best / mean 1366 / 776 and 1060 / 456). Against evolve.score of the same logs the totals agree except
+    for 3 fights where a new round began with lower health than the last frame of the previous one: evolve.score
+    counts that drop as damage, learn_tick does not.
+  - Fix (review workflow wf_9a6c4d5a-1db): results.txt has CRLF line ends, and learn.py read it in text mode while
+    keeping a byte offset, so a backlog was partly read twice (lrn2: frame 115559 counted twice); it now reads bytes.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

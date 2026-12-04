@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <sys/stat.h>
 #include "board/model2.h"
 #include "board/m2io.h"
 
@@ -242,6 +243,71 @@ enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTL
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
+
+/* Learning while playing (user: the bots should learn as they play; a pool of 8 gene sets per board, from the current
+ * defaults, each playing 4 fights in turn, the better half breeding the next 8). M2_BOTLEARN=<dir>: tools/learn.py
+ * keeps the pool there and writes <dir>/genes.txt ("gen G", "member M", then "name value" lines); the bot reloads it
+ * at the start of a fight when it changed and appends one line per fight to <dir>/results.txt: frame, gen, member,
+ * damage dealt and taken (health obj+0x1D0 drops of the opponent / own robot over the fight frames, as evolve.py
+ * reads them from the log), KO (opponent at 0 first while own > 0), the frames to that KO, the result (0x503AB0 on
+ * the first frame out of the fight that holds 3 or 4: runs bx03 (versus) and lc0 (CPU): 0x503AB0 = 3 won / 4 lost
+ * one frame after the fight state ends, at state 0x15; 0 = neither by then), own and opponent machine ids, versus. */
+static const char *learn_dir;
+static int learn_gen = -1, learn_member = -1;
+static void learn_reload(void)
+{
+    static time_t mt;
+    char path[512];
+    struct stat sb;
+    snprintf(path, sizeof path, "%s/genes.txt", learn_dir);
+    if (stat(path, &sb) != 0 || sb.st_mtime == mt) return;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char n[32]; float v; int gen = -1, mem = -1;
+    while (fscanf(f, "%31s %f", n, &v) == 2) {
+        if (!strcmp(n, "gen")) gen = (int)v;
+        else if (!strcmp(n, "member")) mem = (int)v;
+        else for (int i = 0; i < G_N; i++) if (!strcmp(n, G[i].n)) G[i].v = v;
+    }
+    fclose(f);
+    mt = sb.st_mtime; learn_gen = gen; learn_member = mem;
+}
+static void learn_tick(uint32_t gs, FILE *log)
+{
+    static uint32_t prev = ~0u;
+    static int infight, pending, ko, kof, start, po, pp, dealt, taken, me, opp, vs;
+    if (!learn_dir) return;
+    if (gs == 10 && prev != 10) {
+        learn_reload();
+        if (log) fprintf(log, "%llu learn: gen %d member %d\n", (unsigned long long)m2.frame, learn_gen, learn_member);
+        infight = 1; pending = 0; ko = 0; kof = 0; dealt = taken = 0; start = (int)m2.frame;
+        po = rs(P + 0x1D0); pp = rs(O + 0x1D0);
+        me = rb(P + 0x64); opp = rb(O + 0x64); vs = *(int32_t *)(m2.workram + 0x3A7C) != 0;
+    }
+    if (gs == 10 && infight) {
+        int o = rs(P + 0x1D0), p = rs(O + 0x1D0);
+        if (o < po) taken += po - o;
+        if (p < pp) dealt += pp - p;
+        if (p <= 0 && o > 0 && !ko) { ko = 1; kof = (int)m2.frame - start; }
+        po = o; pp = p;
+    }
+    if (gs != 10 && infight) { infight = 0; pending = 1; }
+    if (pending) {
+        int r = *(int32_t *)(m2.workram + 0x3AB0);
+        if (r == 3 || r == 4 || gs != 11) {
+            char path[512];
+            snprintf(path, sizeof path, "%s/results.txt", learn_dir);
+            FILE *f = fopen(path, "a");
+            if (f) {
+                fprintf(f, "%llu %d %d %d %d %d %d %d %d %d %d\n", (unsigned long long)m2.frame, learn_gen, learn_member,
+                        dealt, taken, ko, kof, r == 3 || r == 4 ? r : 0, me, opp, vs);
+                fclose(f);
+            }
+            pending = 0;
+        }
+    }
+    prev = gs;
+}
 #define LOOKAHEAD (G[G_LOOK].v)
 static void load_genes(const char *path)
 {
@@ -469,6 +535,11 @@ void bot_inputs(void)
     if (!on) return;
     uint32_t gs = *(uint32_t *)(m2.workram + 0x3A00);   /* 0x503A00 game state */
     if ((*(uint32_t *)(m2.workram + 0x39F4) & 15) != 4) gs = ~0u;   /* only in mode 4, the game (0x5039F4; attract reuses 0x503A00) */
+    {
+        static int lchk;
+        if (!lchk) { lchk = 1; learn_dir = getenv("M2_BOTLEARN"); }
+        learn_tick(gs, log);
+    }
     /* M2_BOTRETIRE=1 (user: every 10 or so rounds one losing bot does not continue and the winner goes on with the
      * story; the loser rejoins after a while): versus rounds = entries to the fight (state 10) with the versus flag
      * 0x503A7C set. On the continue screen after a lost versus, once the count reaches a random 5-15, the bot presses

@@ -191,6 +191,7 @@ typedef struct {
     double fp[NF]; int fres[NF], fko[NF], nf;   /* the last NF fights (all generations), oldest first: points, result, KO */
     long total, wins, total_seen;               /* all fights in log.tsv; wins (result 3) */
     float reveal, glo, ghi, form[10];           /* animated: line graph drawn up to point reveal, its scale, form strip */
+    int lbest, lclear;                          /* ladder.txt (bot.c): best 1P stage index reached (-1 none), ladder cleared */
 } Board;
 static Board B[2];
 
@@ -238,6 +239,9 @@ static void read_board(Board *b)
         }
         free(s);
     }
+    snprintf(path, sizeof path, "%s/ladder.txt", b->dir);
+    b->lbest = -1; b->lclear = 0;
+    { FILE *f = fopen(path, "r"); if (f) { if (fscanf(f, "%d %d", &b->lbest, &b->lclear) != 2) { b->lbest = -1; b->lclear = 0; } fclose(f); } }
     long len = 0;
     snprintf(path, sizeof path, "%s/log.tsv", b->dir);
     char *l = slurp(path, &len);
@@ -439,6 +443,14 @@ static void build_screen(void)
         for (int k = 0; k < 4; k++) { uint16_t v = 0xFFFF; memcpy(tiles + 2 * (0x6800 + y * 4 + k), &v, 2); }
     text_c(1, 23, "- BOT TRAINING -");
     for (int i = 0; i < 2; i++) draw_board(&B[i], i);
+    /* ladder progress (user, 2026-12-04): one tall bar per board in the 16-pixel gap between the panels (x 240-256),
+     * board 1 left, 10 segments bottom-up for the stages 1-10 (index 0-9), lit up to the best stage reached (player
+     * colour); all in the enemy colour once that board's bot has cleared the ladder */
+    for (int i = 0; i < 2; i++)
+        for (int k = 0; k < 10; k++) {
+            float x = 242.0f + i * 8.0f, y1 = 368.0f - k * 33.0f, y0 = y1 - 31.0f;
+            gauge(x, y0, x + 4.0f, y1, (B[i].lclear || k <= B[i].lbest) ? 1.0f : 0.0f, B[i].lclear ? FILL_ENEMY : FILL_PLAYER);
+        }
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)

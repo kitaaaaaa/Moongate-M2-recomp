@@ -319,6 +319,20 @@ static void learn_tick(uint32_t gs, FILE *log)
             pending = 0;
         }
     }
+    /* ladder progress (user, 2026-12-04: a tall bar graph of arcade ladder progress in the training view, best stage
+     * reached): <dir>/ladder.txt "best cleared": best = the highest 1P stage index 0x503A80 (0..9, stages.md) at a
+     * fight entry, kept across restarts; cleared = a 1P match won at stage index 9 (state 31 or 33: stages.md, 1P with wins
+     * over the match count and stage index > 8 -> 31 / 33) */
+    {
+        static int lbest = -2, lclear;
+        char path[512];
+        snprintf(path, sizeof path, "%s/ladder.txt", learn_dir);
+        if (lbest == -2) { FILE *f = fopen(path, "r"); lbest = -1; if (f) { if (fscanf(f, "%d %d", &lbest, &lclear) != 2) { lbest = -1; lclear = 0; } fclose(f); } }
+        int upd = 0;
+        if (gs == 10 && prev != 10 && !vs) { int st = (int)rw32(0x503A80); if (st >= 0 && st <= 9 && st > lbest) { lbest = st; upd = 1; } }
+        if ((gs == 31 || gs == 33) && prev != gs && !lclear) { lclear = 1; upd = 1; }
+        if (upd) { FILE *f = fopen(path, "w"); if (f) { fprintf(f, "%d %d\n", lbest, lclear); fclose(f); } }
+    }
     prev = gs;
 }
 #define LOOKAHEAD (G[G_LOOK].v)

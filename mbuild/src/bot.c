@@ -511,11 +511,18 @@ static int predict(int opt, float pm)
 /* Picks raise / release / lower for this frame: the option whose predicted end yaw is closest to err (s16 units). */
 static int turn_choice(int err, float pm)
 {
-    int best = 0, be = 1 << 30;
-    for (int o = -1; o <= 1; o++) {
-        int e = err - predict(o, pm);
-        if (e < 0) e = -e;
-        if (e < be) { be = e; best = o; }
+    /* user (2026-12-04): "stop predicting overshoot ... correct it after it happens, thats why there's a spring, for a
+     * more random human feel". No end-yaw prediction: turn toward the target; an overshoot is turned back afterwards */
+    int best = err > 0 ? 1 : err < 0 ? -1 : 0;
+    /* user (2026-12-04): the bots vibrated back and forth without moving, as if trying to turn slowly; you cannot
+     * feather the turn. The pick above could brake with the opposite levers the next frame (run ccf03 f3545 -1 ->
+     * f3546 +1, f3569 +1 -> f3570 -1), flipping which lever is up every frame or two. Now no reversal while the
+     * hold counters (obj+0x114 / +0x124) still turn the robot the other way: release instead and let it run out. */
+    {
+        int cl[8], cr[8];
+        for (int d = 0; d < 8; d++) { cl[d] = rs(P + 0x114 + 2 * d); cr[d] = rs(P + 0x124 + 2 * d); }
+        int cur = turn_rate(cl, cr, pm);
+        if (best != 0 && cur != 0 && (cur > 0) != (best > 0)) best = 0;
     }
     return best;
 }
@@ -684,14 +691,11 @@ void bot_inputs(void)
      * answers). Continue screen = state 14 (stages.md); game over 15, 25, 26, 16, then attract (mode 1). The coin
      * alone enters the game (run cn1: state 3 before any start press; rt1); state 0 (0x18B10) then goes by the
      * partner status: state 1 (challenge screen) when available, state 3 (alone) when not, waits on 0xFF.
-     * Review (workflow wf_e972145a-c56): the partner statuses 0x14, 0x62, 0x63 (a lost round / its replay, rz1),
-     * 0x70, 0x71 (states 28-30) and 0x90, 0x91, 0xA0, 0xA1 (the ladder's end) count as "not available" though the
-     * partner is still in its game; a bot that wants to challenge holds its coin while the partner shows one of
-     * them (lad1 f43135: coined during the partner's lost round and went on alone). Known: a challenge confirmed
-     * just as the partner wins the last stage waits in state 2 (no timeout, 0x18F40) until the partner's game ends.
+     * A bot that lost to the CPU holds its coin until the partner is dead too (below; replaced the earlier rule
+     * of holding only through the partner's "not available" in-game statuses, review wf_e972145a-c56, lad1 f43135).
      * Robot (user: a random robot each new game): every machine select after the first draws a machine id 0-7 from
      * a generator seeded per board (the link id), M2_BOTMACH sets the first. */
-    static int ladder = -1, lwant, lvs, lprev = -1, lc;
+    static int ladder = -1, lwant, lvs, lprev = -1, lc, plost, pdead;
     static uint32_t lrng;
     if (ladder < 0) {
         ladder = getenv("M2_BOTLADDER") != NULL;
@@ -699,16 +703,41 @@ void bot_inputs(void)
         lrng = 4242u + (c ? (uint32_t)atoi(c + 1) * 7919u : 0u);
     }
     if (ladder) {
-        if (gs == 10 && lprev != 10) lvs = *(int32_t *)(m2.workram + 0x3A7C) != 0;
+        if (gs == 10 && lprev != 10) {
+            lvs = *(int32_t *)(m2.workram + 0x3A7C) != 0;
+            if (lvs) { lwant = 0; pdead = 0; }   /* the challenge is made: a win plays on, the ladder end then goes alone
+                                                  * (review wf_158bf9fd-863: only state 14 cleared them, a versus win
+                                                  * with no later state 14 kept both latched) */
+        }
         if (gs == 14 && lprev != 14) {
             lwant = !lvs;   /* lost to the CPU: challenge; lost a versus: alone */
+            pdead = 0;
             if (log) fprintf(log, "%llu ladder: lost %s, no continue, next %s\n", (unsigned long long)m2.frame, lvs ? "versus" : "cpu", lwant ? "challenge" : "alone");
         }
         lprev = (int)gs;
+        /* user (2026-12-04): wait for the other player to also die before challenging them. Partner status
+         * (received 0x5024F4, still updated out of the game; run rz1): a lost CPU match 0x41, 0x14, 0x62, 0x63 (state
+         * 12), then 0x14 on its continue screen (states 13-14); a game end 0x14, 0x13 (state 26), then 0x10 (attract);
+         * a fight entry 0x30 / 0x31 (link.md, rz2). "Dead" = its continue screen (0x14 after 0x63), 0x13, 0x10, or no
+         * link (0xFE). Both dead: the first to coin plays alone (state 0 sees the partner unavailable), the second
+         * sees it in its game and challenges it (state 1, versus). */
+        /* plost: the partner's 0x63 (a lost match) seen; pdead: the partner seen dead since this bot's own loss
+         * (latched: the partner may coin in first and be in a game again by the time this bot coins) */
+        {
+            int ps = *(uint16_t *)(m2.workram + 0x24F4);
+            if (ps == 0x63) plost = 1;
+            else if (ps == 0x30 || ps == 0x31) plost = 0;
+            if (ps == 0x13 || ps == 0x10 || ps == 0xFE || (plost && ps == 0x14)) pdead = 1;   /* every frame: the partner can die and
+                                                * coin in again while this bot is still on its own game-over screens */
+        }
         if (gs == 14 || gs == 15 || gs == 25 || gs == 26 || gs == 16) { st = IDLE; t = 0; return; }   /* let the game end */
         if (gs == ~0u) {   /* out of the game: coin (in0 bit 0), 3 frames every 200 */
-            int ps = *(uint16_t *)(m2.workram + 0x24F4);   /* partner status */
-            int hold = lwant && (ps == 0x14 || ps == 0x62 || ps == 0x63 || ps == 0x70 || ps == 0x71 || ps == 0x90 || ps == 0x91 || ps == 0xA0 || ps == 0xA1);
+            /* lost to the CPU: wait until the partner has died too, and also while it shows one of the in-game
+             * "not available" statuses (0x18B10 list; notes "Arcade ladder cycle", lad1 f43135): after dying it can
+             * coin in again, and a coin during its round end would send this bot on alone (review wf_158bf9fd-863) */
+            int ps = *(uint16_t *)(m2.workram + 0x24F4);
+            int na = ps == 0x14 || ps == 0x62 || ps == 0x63 || ps == 0x70 || ps == 0x71 || ps == 0x90 || ps == 0x91 || ps == 0xA0 || ps == 0xA1;
+            int hold = lwant && (!pdead || na);
             if (!hold && lc++ % 200 < 3) m2_inputs.in0 &= (uint8_t)~0x01;
             st = IDLE; t = 0; return;
         }

@@ -1511,6 +1511,21 @@ over), circle the opponent, use the side guard attacks more, and use the dash ce
 - Fei-Yen's C (user: it needs to be aimed before shooting): not changed. Kind 127 is slow (4.0) with turn limits
   0xE0 / 0x135 (machine_5.md), unlike Raiden's non-homing laser; run fyc1 (20000 frames vs CPU): 8 ground C
   presses, none hit. How its heading and homing work is not measured yet.
+- Wait for the partner to die before challenging (user, 2026-12-04). A bot that lost to the CPU holds its coin until
+  the partner is seen dead since its own loss: partner status 0x13, 0x10, 0xFE, or 0x14 after a 0x63 (its continue
+  screen; rz1). Latched, since the partner may coin in again first; the coin is still held while the partner shows
+  an in-game "not available" status (0x14, 0x62, 0x63, 0x70, 0x71, 0x90, 0x91, 0xA0, 0xA1), so state 0 does not send
+  the bot on alone. Entering a versus fight clears the wish and the latch. Review wf_158bf9fd-863 (3 findings, all
+  confirmed): the two above fixed; the third left: 0x63 is only sent on the KO + replay path (replay.md), so after a
+  time-over loss, stage 9 or REPLAY 0 / 2 the partner's continue screen is not recognised and the bot waits for its
+  0x13 (up to the 900-frame continue timer); no measured status marks that case. Not run.
+- Turning (user, 2026-12-04: bots vibrated back and forth without moving, as if turning slowly; "you can only turn
+  at one speed", "stop predicting overshoot ... correct it after it happens, that's why there's a spring, for a more
+  random human feel"). Logs showed the lever sign flipping frame to frame (ccf03_bot0 f3545 -1 -> f3546 +1, f3569 +1
+  -> f3570 -1; 96 direct flips, mostly state 0, act 16 / 0) from turn_choice picking the opposite levers to brake on
+  a predicted end yaw. turn_choice now turns toward the target (sign of the error) with no prediction, and never
+  reverses while the hold counters (obj+0x114 / +0x124) still turn the robot the other way: it releases and turns
+  back once that has run out. Not run.
 
 ## Texture filtering: MAME vs hardware (2026-12-04)
 

@@ -1,7 +1,10 @@
 /* Gunblade NY in a window: the recompiled game on the Model 2B board, drawn by the OpenGL renderer from the
  * Motor Raid port (src/video/m2video.c, itself from the Operation Moongate port's native Model 2 renderer).
  *
- * usage: gunblade.exe [romdir] [--scale N] [--no-gamma] [--shot FRAME file.bmp]
+ * usage: gunblade.exe [romdir] [--scale N] [--no-gamma] [--shot FRAME file.bmp] [--res N] [--dither N] [--smooth]
+ *   --res    internal render scale (N x 496x384; default: follow the window)
+ *   --dither translucency: 0 blend 50%, 1 every other native pixel (default, as MAME), 2 every other output pixel
+ *   --smooth per-vertex shading (the Motor Raid port's SMOOTH SHADING option, src/video/m2geo.c; not hardware)
  *   --shot   save the window at that frame as a 24-bit BMP, then exit
  * Keys: see src/platform/input_win.c. Alt+Enter: fullscreen. Messages go to work/gunblade_log.txt. */
 #include <stdio.h>
@@ -120,11 +123,14 @@ static void on_frame(void)
 int main(int argc, char **argv)
 {
     const char *roms = "../roms/vonu";
-    int gamma = 1, scale = 2, mute = 0;
+    int gamma = 1, scale = 2, mute = 0, res = 0, dither = 1, smooth = 0;
     for (int i = 1; i < argc; i++) {
         if (m2_link_arg(argv[i]) || outputs_arg(argv[i])) continue;
         if (!strcmp(argv[i], "--mute")) mute = 1;   /* sound board runs, nothing is played (second linked window) */
         else if (!strcmp(argv[i], "--no-gamma")) gamma = 0;
+        else if (!strcmp(argv[i], "--res") && i + 1 < argc) res = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--dither") && i + 1 < argc) dither = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--smooth")) smooth = 1;
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot") && i + 2 < argc) { shot_frame = strtoull(argv[++i], NULL, 10); shot_path = argv[++i]; }
         else roms = argv[i];
@@ -144,6 +150,9 @@ int main(int argc, char **argv)
     if (!gl_create_context(hwnd, &dc, &rc)) return 1;
     gl_swap_interval(0);
     if (!m2video_init(gamma)) return 1;
+    m2video_options(dither, 1);   /* user (2026-12-04): 3x rendering, dithering off, smooth shading (boards.ps1) */
+    if (res > 0) m2video_config(496, 0.0f, res);
+    { extern int m2geo_smooth_shading; m2geo_smooth_shading = smooth; }
     input_init();
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&next_tick);

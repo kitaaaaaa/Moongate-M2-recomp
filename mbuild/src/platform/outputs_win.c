@@ -1,6 +1,7 @@
 /* --outputs: a small window showing the cabinet outputs (src/board/billboard.c): the billboard's two 2-digit
  * 7-segment scores and WINNER LEDs (layout after MAME's segabill.lay: player 1 digits 0,1, player 2 digits 2,3),
- * the command byte the game sends it, and the port F lamps / coin counters. Redrawn when an output changes. */
+ * nothing else (user: hide the debug info, just show the scoreboard; the command byte and port F lamps are still
+ * logged by headless builds). Redrawn when an output changes. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -47,7 +48,6 @@ static void paint(HDC dc, RECT *rc)
     DeleteObject(bg);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(230, 230, 230));
-    char b[96];
     for (int p = 0; p < 2; p++) {
         int x0 = 16 + p * 250;
         text(dc, x0, 10, p ? "PLAYER 2" : "PLAYER 1");
@@ -56,17 +56,7 @@ static void paint(HDC dc, RECT *rc)
         seg_digit(dc, x0 + 100, 12, 36, 64, o->digit[p * 2]);
         seg_digit(dc, x0 + 150, 12, 36, 64, o->digit[p * 2 + 1]);
     }
-    if (!o->present) { SetTextColor(dc, RGB(255, 200, 80)); text(dc, 16, 84, "billboard ROM not loaded (--billboard-rom=<epr-18022.ic2>)"); SetTextColor(dc, RGB(230, 230, 230)); }
-    else { snprintf(b, sizeof b, "command from the game (I/O port E): %02X", o->cmd); text(dc, 16, 84, b); }
-    text(dc, 16, 112, "I/O port F:");
-    static const char *names[8] = { "coin 1", "coin 2", "lamp 2", "lamp 3", "lamp 4", "lamp 5", "lamp 6", "lamp 7" };
-    for (int i = 0; i < 8; i++) {
-        int x = 16 + i * 58;
-        led(dc, x + 18, 146, 8, o->lamps >> i & 1, i < 2 ? RGB(80, 200, 255) : RGB(255, 220, 60), RGB(40, 40, 46));
-        text(dc, x, 160, names[i]);
-    }
-    snprintf(b, sizeof b, "%02X", o->lamps);
-    text(dc, 100, 112, b);
+    if (!o->present) { SetTextColor(dc, RGB(255, 200, 80)); text(dc, 16, 84, "billboard ROM not loaded (--billboard-rom=<epr-18022.ic2>)"); }
 }
 
 static LRESULT CALLBACK owproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
@@ -95,7 +85,7 @@ void outputs_window_update(const char *title)
     if (!ow) {
         WNDCLASSA wc = { 0, owproc, 0, 0, GetModuleHandleA(NULL), NULL, LoadCursor(NULL, IDC_ARROW), NULL, NULL, "von_outputs" };
         RegisterClassA(&wc);
-        RECT r = { 0, 0, 500, 186 };
+        RECT r = { 0, 0, 500, 110 };
         AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
         char t[300];
         snprintf(t, sizeof t, "Outputs - %s", title);

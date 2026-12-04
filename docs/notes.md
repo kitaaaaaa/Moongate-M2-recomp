@@ -859,6 +859,14 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   so it gave no input through that whole game (no bot log f19604-29419). Now the coin press ends the break and the
   normal challenge handling takes over. Run rt2: board 1 rejoined at f26523 and its log resumes at f26543 (fight
   f26973); board 0 rejoined at f60373, log from f60375.
+  Rest (user, 2026-12-03: not enough rest before coming back; wait for game overs and continues to challenge): the
+  1-3 minute wait is gone; the resting bot stays out until the partner status it receives (0x5024F4, still updated
+  in attract) shows the partner's continue screen (0x14 after 0x63) or a game end (0x13, or 0x10 = attract), then
+  coins in. Statuses measured in run rz1: lost CPU fight 0x41, 0x14, 0x62, 0x63 (state 0xC), 0x14 (states 0xD-0xE);
+  won 0x40, 0x60, 0x61, 0x32; game ended without continue 0x14, 0x13 (state 0x1A), 0x10. Run rz2 (90000 frames,
+  Temjin vs Apharmd, VERY HARD): board 1 out f20994-34521 (13527 frames), board 0 out f62301-71250 (8949; rz1 /
+  rt1 took 3916). Both coins landed on the partner's continue screen; the partner continued, went to the challenge
+  screen (status 0x21) and a versus followed (both 0x31, result 0x40 / 0x41).
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.
@@ -1176,7 +1184,8 @@ segabill.lay (downloaded from github.com/mamedev/mame to work/scratch/billboard/
 - `--outputs` opens a window (src/platform/outputs_win.c): player 1 digits 0,1 and WINNER LED, player 2 digits 2,3 and
   WINNER LED (MAME segabill.lay), the command byte, and port F bits (bit 0/1 coin counters as MAME; bits 2-7 shown as
   "lamp 2".."lamp 7", their use in VO **unknown**). Headless builds log each change ("outputs: frame ..."). The ROM is
-  looked for in the ROM folder; for vonu give `--billboard-rom=<path to epr-18022.ic2>`.
+  looked for in the ROM folder; for vonu give `--billboard-rom=<path to epr-18022.ic2>`. The window now shows only
+  the scoreboard (user: hide the debug info); the command byte and port F lamps were removed from it.
 - Measured (run work/runs/bbvs, linked bot versus, headless): at power-on the board shows a start-up pattern
   (f312-397); from the versus select (f2274) the game sends commands 1F 3F AD 90 A5 98 ...; both scores run a
   segment chase animation while waiting, then show numbers (window capture work/runs/nlrelay/o3.png: player 1

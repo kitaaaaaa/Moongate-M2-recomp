@@ -472,9 +472,13 @@ void bot_inputs(void)
     /* M2_BOTRETIRE=1 (user: every 10 or so rounds one losing bot does not continue and the winner goes on with the
      * story; the loser rejoins after a while): versus rounds = entries to the fight (state 10) with the versus flag
      * 0x503A7C set. On the continue screen after a lost versus, once the count reaches a random 5-15, the bot presses
-     * nothing (its game ends), then waits a random 3600-10800 frames (1-3 minutes) out of the game and inserts a coin
-     * and presses start, which challenges the other board. Both numbers are the bot's choices. */
-    static int retire = -1, vrounds, vthr, out, outwait, joined, lastvs, prevgs;
+     * nothing (its game ends) and stays out until the other board's game reaches its continue screen or ends (user:
+     * not enough rest; wait for game overs and continues to challenge), then inserts a coin, which challenges the
+     * other board. The count is the bot's choice. Partner status (received 0x5024F4, link.md), run rz1 (board 1 out,
+     * in attract, kept receiving it): a lost CPU fight showed 0x41, 0x14, 0x62, 0x63 (state 0xC), then 0x14 through
+     * states 0xD and 0xE (continue screen); a won one 0x40, 0x60, 0x61, 0x32. A game that ends without a continue
+     * showed 0x14 then 0x13 (state 0x1A), then 0x10 (attract, mode 1). */
+    static int retire = -1, vrounds, vthr, out, partlost, partend, joined, lastvs, prevgs;
     static uint32_t rr;
     if (retire < 0) {
         retire = getenv("M2_BOTRETIRE") != NULL;
@@ -492,15 +496,20 @@ void bot_inputs(void)
         if (gs == 14 && !out && lastvs && vrounds >= vthr) {   /* retire: let the continue timer run out */
             out = 1; joined = 0; vrounds = 0;
             rr = rr * 1103515245u + 12345u; vthr = 5 + (int)((rr >> 8) % 11);
-            rr = rr * 1103515245u + 12345u; outwait = 3600 + (int)((rr >> 8) % 7201);
-            if (log) fprintf(log, "%llu retire: next threshold %d, rejoin in %d\n", (unsigned long long)m2.frame, vthr, outwait);
+            partlost = partend = 0;
+            if (log) fprintf(log, "%llu retire: next threshold %d\n", (unsigned long long)m2.frame, vthr);
         }
         if (out) {
             if (mode4 && joined) out = 0;   /* back in the game */
             else {
                 if (!mode4) {
-                    if (outwait > 0) outwait--;
-                    else {   /* coin (in0 bit 0) every 200 frames; the coin alone enters the game (mode 4, challenge
+                    int ps = *(uint16_t *)(m2.workram + 0x24F4);   /* partner status */
+                    if (ps == 0x63) partlost = 1;
+                    if (!partend && ((partlost && ps == 0x14) || ps == 0x13 || ps == 0x10)) {
+                        partend = 1;
+                        if (log) fprintf(log, "%llu rejoin: partner status %02x\n", (unsigned long long)m2.frame, ps);
+                    }
+                    if (partend) {   /* coin (in0 bit 0) every 200 frames; the coin alone enters the game (mode 4, challenge
                               * state 1, run rt1 f24756), where the normal challenge handling takes over. Waiting for a
                               * start press there left the first game unplayed (rt1 f24756-29418). */
                         static int jc;

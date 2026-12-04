@@ -6,6 +6,7 @@
 #include "i960.h"
 #include "i960_ops.h"
 
+extern uint32_t vrcol_fn[3];   /* the ramp loaders of this program (src/board/vrcol.c), 0 when off */
 static const char *missing_log = "work/i960_extra_entries.txt";
 
 void i960_reset(I960 *c)
@@ -78,7 +79,7 @@ void i960_call(I960 *c, uint32_t target, uint32_t ret)
         }
     }
     if (i960_profile) prof_hit(target);
-    if (target == 0xE2C80u || target == 0xE2B60u || target == 0xE2BF0u) {   /* colour ramp loaders: src/board/vrcol.c */
+    if (vrcol_fn[0] && (target == vrcol_fn[0] || target == vrcol_fn[1] || target == vrcol_fn[2])) {   /* colour ramp loaders: src/board/vrcol.c */
         extern void vrcol_loaded(uint32_t fn, uint32_t row, uint32_t src);
         uint32_t row = c->r[16], src = c->r[17];
         do_call(c, target, ret, 0, 0);

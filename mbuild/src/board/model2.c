@@ -638,7 +638,13 @@ void m2_init(const char *romdir, const char *eeprom_path)
 {
     m2io_init(eeprom_path);
     load_roms(romdir);
-    { extern void vrcol_init(void); vrcol_init(); }   /* M2_VRCOL: VR colours (src/board/vrcol.c) */
+    { extern void vrcol_init(int relay);
+#ifdef VONR
+      vrcol_init(1);
+#else
+      vrcol_init(0);
+#endif
+    }   /* M2_VRCOL: VR colours (src/board/vrcol.c) */
     m2.copro = calloc(1, sizeof *m2.copro);
     m2.ram200 = calloc(1, 0x40000);
     m2.workram = calloc(1, 0x100000);

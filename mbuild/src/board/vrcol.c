@@ -23,11 +23,16 @@
 static uint8_t (*ramps)[VR_MAXC][4][192];   /* [machine][choice][slot] */
 static int cnt[8], on;
 static uint8_t own[8];
+static int relay;
+uint32_t vrcol_fn[3];   /* this program's ramp loaders (0xE2C80 / 0xE2B60 / 0xE2BF0 entries 0-63+128-191 / 0-63 / 128-191) */
+static uint32_t xtab;   /* the u16 table the loaders put each byte through */
 
 static uint32_t w32(uint32_t a) { uint32_t v; memcpy(&v, m2.workram + (a - 0x500000), 4); return v; }
 static uint32_t p32(uint32_t a) { uint32_t v; memcpy(&v, m2.prog + a, 4); return v; }
 
-void vrcol_init(void)
+/* relay: the Relay program (vonr.exe). Its loaders are the same code at 0xB52D0 / 0xB51B0 / 0xB5240, byte for byte
+ * except the table 0x530920 (compared with vonu's, 2026-12-04); the pointer table 0x142E94 is the same */
+void vrcol_init(int is_relay)
 {
     const char *p = getenv("M2_VRCOL");
     FILE *f = p ? fopen(p, "r") : NULL;
@@ -42,6 +47,9 @@ void vrcol_init(void)
     }
     fclose(f);
     on = 1;
+    relay = is_relay;
+    xtab = relay ? 0x530920 : 0x5775B0;
+    vrcol_fn[0] = relay ? 0xB52D0 : 0xE2C80; vrcol_fn[1] = relay ? 0xB51B0 : 0xE2B60; vrcol_fn[2] = relay ? 0xB5240 : 0xE2BF0;
     fprintf(stderr, "vrcol: %d %d %d %d %d %d %d %d colours\n", cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7]);
 }
 
@@ -49,14 +57,14 @@ int vrcol_count(int m) { return on && m >= 0 && m < 8 ? cnt[m] : 0; }
 int vrcol_choice(int m) { return m >= 0 && m < 8 ? own[m] : 0; }
 
 /* own side: 0 for the master / a standalone cabinet (0x503A04 == 0), 1 for a slave; -1 for the Relay (no player) */
-static int own_side(void) { uint32_t r = w32(0x503A04); return r == 0 ? 0 : r == 2 ? -1 : 1; }
+static int own_side(void) { if (relay) return -1; uint32_t r = w32(0x503A04); return r == 0 ? 0 : r == 2 ? -1 : 1; }
 
 static int side_choice(int side, int m)
 {
     int os = own_side();
     if (os >= 0 && side == os) return own[m];
     uint8_t peer[8];
-    if ((w32(0x503A7C) || os < 0) && nl_colour_get(side, peer)) return peer[m];   /* versus (or the Relay): the other player */
+    if ((os < 0 || w32(0x503A7C)) && nl_colour_get(side, peer)) return peer[m];   /* versus (or the Relay): the other player */
     return 0;
 }
 
@@ -72,10 +80,10 @@ void vrcol_loaded(uint32_t fn, uint32_t row, uint32_t src)
             const uint8_t *rp = ramps[m][c][s];
             for (int ch = 0; ch < 3; ch++)
                 for (int i = 0; i < 64; i++) {
-                    uint16_t v; memcpy(&v, m2.workram + 0x775B0 + 2 * rp[3 * i + ch], 2);
+                    uint16_t v; memcpy(&v, m2.workram + (xtab - 0x500000) + 2 * rp[3 * i + ch], 2);
                     uint8_t *r = m2.xlat_page + ch * 0x4000 + row * 0x200;
-                    if (fn != 0xE2BF0) memcpy(r + 2 * i, &v, 2);
-                    if (fn != 0xE2B60) memcpy(r + 0x100 + 2 * i, &v, 2);
+                    if (fn != vrcol_fn[2]) memcpy(r + 2 * i, &v, 2);
+                    if (fn != vrcol_fn[1]) memcpy(r + 0x100 + 2 * i, &v, 2);
                 }
             return;
         }

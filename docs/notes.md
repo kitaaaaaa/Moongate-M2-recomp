@@ -1387,8 +1387,14 @@ re-checked by a second agent; scratch work/scratch/vrcol).
   (src/board/vrcol.c). After each loader call (hook in i960_call) whose ramp is one of a machine's own, the row is
   written again from the chosen colour (both halves as the loader wrote them). Side 0/1 choice: this cabinet's own, or
   the other player's in a versus (netlink M_COLOUR, every 60 frames), else 0 (the CPU). At the select (mode 4, state
-  4, block phase 0) up / down on either lever steps the colour of the machine under the cursor and requests 0x28 +
-  cursor (word 0x577590 when 0xFF) to load it again. Bots: a random colour drawn at the select, up presses until it
+  4, block phase 0) up / down on either lever steps the colour of the machine under the cursor and writes again the
+  rows that hold that machine's ramps for this cabinet's side (tracked in the loader hook). The select moves machines
+  between rows 1/3, 5/7 and 9/11 as the cursor moves, calling 0xE2B60 itself; requests 0x28-0x2F (jump table 0xE2FF4,
+  handlers 0xE3A8C-0xE3C44) each load one fixed machine into one fixed pair (0x29 m0 rows 1/3, 0x2A m4 5/7, 0x2B m5
+  9/11, 0x2C m2 1/3, 0x2D m1 5/7, 0x2E m7 9/11), so the first version's "request 0x28 + cursor" reloaded the wrong
+  machine except for Temjin at a first select (user: the colours were not shown on the VR at the select; runs vn / vq /
+  vr: a continue select with Viper II in rows 5/7 now rewrites rows 5/7, Raiden on board 1 rows 5/7).
+  The Relay set: same loaders at 0xB52D0 / 0xB51B0 / 0xB5240, table 0x530920; it shows both players' choices. Bots: a random colour drawn at the select, up presses until it
   is set (M2_BOTCOL=n fixes it for tests).
 - Runs vc1 (Temjin, 3 up presses): fight rows 1/3 = Temjin colour 3's ramps, rows 5/7 (CPU) the arcade's. Shots
   col0-col14 (work/runs/temjin_colours.png). PS2 Temjin colour 3 changes only the white ramp (to dark grey) and keeps

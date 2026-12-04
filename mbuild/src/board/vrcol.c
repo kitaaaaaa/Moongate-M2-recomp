@@ -68,30 +68,51 @@ static int side_choice(int side, int m)
     return 0;
 }
 
+/* which machine ramp each colour row holds now: m*4+s, or -1 (another ramp), with the halves its loader wrote
+ * (bit 0 entries 0-63, bit 1 entries 128-191) */
+static int rowid[32] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }, rowhalf[32];
+
+/* row from choice c of machine m slot s: R, G, B rows, each byte through the loaders' u16 table */
+static void write_row(uint32_t row, int m, int c, int s, int halves)
+{
+    const uint8_t *rp = ramps[m][c][s];
+    for (int ch = 0; ch < 3; ch++)
+        for (int i = 0; i < 64; i++) {
+            uint16_t v; memcpy(&v, m2.workram + (xtab - 0x500000) + 2 * rp[3 * i + ch], 2);
+            uint8_t *r = m2.xlat_page + ch * 0x4000 + row * 0x200;
+            if (halves & 1) memcpy(r + 2 * i, &v, 2);
+            if (halves & 2) memcpy(r + 0x100 + 2 * i, &v, 2);
+        }
+}
+
 /* i960_call hook (src/cpu/i960_rt.c): after a ramp loader ran with g0 = row, g1 = src */
 void vrcol_loaded(uint32_t fn, uint32_t row, uint32_t src)
 {
     if (!on || row > 31) return;
+    {   /* DEBUG: M2_VRCOLLOG=1: each loader call (frame, loader, row, ramp, machine slot) */
+        static int lg = -1; if (lg < 0) lg = getenv("M2_VRCOLLOG") != NULL;
+        if (lg) { int mm = -1, ss = -1; for (int m = 0; m < 8; m++) for (int s = 0; s < 4; s++) if (p32(0x142E94 + 4 * (uint32_t)(m * 4 + s)) == src) { mm = m; ss = s; }
+            fprintf(stderr, "vrcol load f%llu fn %x row %u src %x m %d s %d gs %u\n", (unsigned long long)m2.frame, fn, row, src, mm, ss, w32(0x503A00)); }
+    }
+    int halves = (fn != vrcol_fn[2] ? 1 : 0) | (fn != vrcol_fn[1] ? 2 : 0);
     for (int m = 0; m < 8; m++)
         for (int s = 0; s < 4; s++) {
             if (p32(0x142E94 + 4 * (uint32_t)(m * 4 + s)) != src) continue;
+            rowid[row] = m * 4 + s; rowhalf[row] = halves;
             int c = side_choice(s >> 1, m);
-            if (c <= 0 || c >= cnt[m]) return;
-            const uint8_t *rp = ramps[m][c][s];
-            for (int ch = 0; ch < 3; ch++)
-                for (int i = 0; i < 64; i++) {
-                    uint16_t v; memcpy(&v, m2.workram + (xtab - 0x500000) + 2 * rp[3 * i + ch], 2);
-                    uint8_t *r = m2.xlat_page + ch * 0x4000 + row * 0x200;
-                    if (fn != vrcol_fn[2]) memcpy(r + 2 * i, &v, 2);
-                    if (fn != vrcol_fn[1]) memcpy(r + 0x100 + 2 * i, &v, 2);
-                }
+            if (c > 0 && c < cnt[m]) write_row(row, m, c, s, halves);
             return;
         }
+    rowid[row] = -1;
 }
 
 /* each vblank: up / down at the machine select (mode 4, game state 4, select block phase 0) steps the colour of the
- * machine under the cursor and asks the game to load that machine again (request 0x28 + cursor, word 0x577590, taken
- * only when no request is waiting: 0xFF); the choices go to the other cabinets every 60 frames */
+ * machine under the cursor and writes the rows that hold that machine's ramps for this cabinet's side again (the
+ * select moves machines between rows 1/3, 5/7 and 9/11 as the cursor moves, calling the loaders itself; requests
+ * 0x28-0x2F each load one fixed machine into one fixed pair, jump table 0xE2FF4, so they are not used: run vn, a
+ * continue select with the cursor on machine 1 in rows 5/7, request 0x2C loaded machine 2 into rows 1/3); the
+ * choices go to the other cabinets every 60 frames */
 void vrcol_frame(void)
 {
     if (!on) return;
@@ -107,7 +128,10 @@ void vrcol_frame(void)
             int m = id_of_cur[cur], k = cnt[m];
             if (k > 1) {
                 own[m] = (uint8_t)((own[m] + (now > 0 ? 1 : k - 1)) % k);
-                if (w32(0x577590) == 0xFF) { uint32_t v = 0x28 + cur; memcpy(m2.workram + 0x77590, &v, 4); }
+                int os = own_side();
+                for (uint32_t row = 0; row < 32 && os >= 0; row++)
+                    if (rowid[row] >= 0 && rowid[row] >> 2 == m && (rowid[row] & 3) >> 1 == os)
+                        write_row(row, m, own[m], rowid[row] & 3, rowhalf[row]);
                 fprintf(stderr, "vrcol: machine %d colour %d\n", m, own[m]);
             }
         }

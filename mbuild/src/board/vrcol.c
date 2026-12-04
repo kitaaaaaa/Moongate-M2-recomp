@@ -62,6 +62,22 @@ static int own_side(void) { if (relay) return -1; uint32_t r = w32(0x503A04); re
 static int side_choice(int side, int m)
 {
     int os = own_side();
+    /* PORT CHANGE (user report 2026-12-04, "the blue temjin in stage 1 appears brown"): the Relay watching a 1P game
+     * (0x501DD0 == 4, 0x50335C == 0) shows the followed player (robot 0x5033B0, machine 0x503378) and that player's CPU
+     * (robot 0x5039B0, machine 0x50337C). Its code at 0xF33A0 puts the player on colour side
+     * ((FG 0x1A14002 & 1) != (s8)[0x530700] - (s8)[0x530701]) and the CPU on the other side (measured, work/scratch/
+     * relaycol rcA/rcB/rcC: FG 1 = following the master, player side 0; FG 0 = the slave, player side 1). Before, the
+     * CPU side got the other board's choice for its machine (rcA relay f18036: CPU Temjin got the slave's colour 5,
+     * the master board showed it with c0). Now only the player side takes that board's choice; the CPU keeps the arcade
+     * colours, as on the board. Versus (0x50335C == 1: side 0 the master's player, side 1 the slave's) and the other
+     * modes are as before. */
+    if (os < 0 && w32(0x501DD0) == 4 && w32(0x50335C) == 0) {
+        int fg = (int)(m2_mmio_read(NULL, 0x1A14002, 1) & 1);
+        int d = (int8_t)m2.workram[0x530700 - 0x500000] - (int8_t)m2.workram[0x530701 - 0x500000];
+        int pside = fg != d;
+        uint8_t peer[8];
+        return side == pside && nl_colour_get(side, peer) ? peer[m] : 0;
+    }
     if (os >= 0 && side == os) return own[m];
     uint8_t peer[8];
     if ((os < 0 || w32(0x503A7C)) && nl_colour_get(side, peer)) return peer[m];   /* versus (or the Relay): the other player */

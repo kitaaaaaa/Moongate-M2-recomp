@@ -1233,6 +1233,16 @@ prog.bin; copro and sound objects reused from mbuild. Runs (work/vonr/runs):
   Not measured: the followed board starting a new game at once while the earlier one is mid-game; the network forming
   mid-game (order unknown); joining a versus under way; more than one slave.
 
+- Relay robot colours (user, 2026-12-04: "the blue temjin in stage 1 appears brown"). Measured (workflow
+  wf_a91f1412-18c, runs rcA-rcC / rdA2-rdC, work/scratch/relaycol): on the relay (own_side -1) side_choice gave
+  every side a peer choice, so in a watched 1P game the CPU robot got the other board's choice for its machine (rcA
+  relay f18036: CPU Temjin colour 5, the master board showed 0). The relay's code 0xF33A0 puts the followed player on
+  side (FG & 1) != (s8)[0x530700] - (s8)[0x530701] (FG 1 = master, player side 0; FG 0 = slave, side 1), the CPU on
+  the other. vrcol.c now, on the relay in watch mode (0x501DD0 == 4, 0x50335C == 0): the player side takes that
+  board's choice, the CPU side 0 (arcade). Versus, boards and the relay's attract demo unchanged. Checked: every
+  watched fight, continue and versus matches the owning board (rdA2 relay f26427 CPU Temjin c0 = master f25479).
+  Open: the relay's attract demo still colours its robots with the players' choices (side 0 master, side 1 slave).
+
 ## Network link (port change, user's choice 2026-12-03)
 
 The user: "skip emulating the real network hardware entirely and do a modern implementation where master/relay/slave

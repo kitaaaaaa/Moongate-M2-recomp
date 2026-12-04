@@ -1511,3 +1511,21 @@ over), circle the opponent, use the side guard attacks more, and use the dash ce
 - Fei-Yen's C (user: it needs to be aimed before shooting): not changed. Kind 127 is slow (4.0) with turn limits
   0xE0 / 0x135 (machine_5.md), unlike Raiden's non-homing laser; run fyc1 (20000 frames vs CPU): 8 ground C
   presses, none hit. How its heading and homing work is not measured yet.
+
+## Texture filtering: MAME vs hardware (2026-12-04)
+
+User: the filtering should be exactly the original hardware's, not MAME's. Checked (workflows wf_cccfee75-636 and
+wf_9129f464-484, each finding re-checked against its source):
+- The port's texture path (src/video/m2video.c 144-237) is MAME's model2rd.ipp line for line; nothing from the PS2
+  or PC versions is in it (the VR colours only rewrite colour-table rows). Differences: the deepest mip level is
+  capped at 5 (carried over from the Motor Raid port, measured on Motor Raid's texture RAM, commit 2d2b136 there;
+  never measured for Virtual-On), the GPU interpolates u/v/z instead of MAME's scanline stepping (last-bit
+  rounding), and the Motor Raid graphics options (nearest filter, smooth shading, dither modes).
+- No primary Model 2 evidence (manual, board capture with values, die/RTL analysis, test program) was found for any
+  filter detail. MAME's filter (PRs 14293, 14318, 14323, 14433, 14439, 14992) is a reconstruction checked against
+  videos; its developers say the exact implementation in the custom VLSI is not known. The MiSTer core and the other
+  reimplementations are checked against MAME. GE patents US4727365 / US4974176 (earlier image generators) and the
+  Real3D PRO-1000 description (Model 3 lineage) give lineage evidence only (half-texel cell centre, PROM weights,
+  per-span LOD, 4-bit trilinear alpha), not Model 2 numbers.
+- What would settle it: the Model 2B-CRX manual ("Texturing", "Data Format"), captures of known textures from a
+  real board, the log RAM width from the board's chips.

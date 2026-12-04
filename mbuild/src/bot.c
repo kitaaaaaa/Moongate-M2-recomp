@@ -633,6 +633,11 @@ void bot_inputs(void)
         mach = mm ? atoi(mm) : -1;
     }
     if (!on) return;
+    {   /* test aid: M2_BOTFROM=<frame>: no bot input before that frame (a scripted run reaches a screen, the bot takes over) */
+        static long long from = -2;
+        if (from == -2) { const char *e = getenv("M2_BOTFROM"); from = e ? atoll(e) : -1; }
+        if (from >= 0 && (long long)m2.frame < from) return;
+    }
     uint32_t gs = *(uint32_t *)(m2.workram + 0x3A00);   /* 0x503A00 game state */
     if ((*(uint32_t *)(m2.workram + 0x39F4) & 15) != 4) gs = ~0u;   /* only in mode 4, the game (0x5039F4; attract reuses 0x503A00) */
     {
@@ -649,6 +654,78 @@ void bot_inputs(void)
      * in attract, kept receiving it): a lost CPU fight showed 0x41, 0x14, 0x62, 0x63 (state 0xC), then 0x14 through
      * states 0xD and 0xE (continue screen); a won one 0x40, 0x60, 0x61, 0x32. A game that ends without a continue
      * showed 0x14 then 0x13 (state 0x1A), then 0x10 (attract, mode 1). */
+    /* Name entry (user, 2026-12-04: the bot enters initials at the score screen; the first 3 letters of the machine it
+     * played). State 23, 0xE5720 (stages_late.md, measured stgF3): lever right / left move the character cursor
+     * 0x5783C0 through the table 0xE4DD0 "A-Z0-9|~{" (39 characters; read from the program ROM), a new shot press
+     * enters the character at letter position 0x5783C4; after the third the end character (index 38) ends the entry.
+     * One-frame presses: a move every 4 frames, a shot every 8, so each is a new press. */
+    static int lastm;
+    if (gs == 10) lastm = rb(P + 0x64) & 7;
+    if (gs == 23) {
+        static const char nm[8][4] = { "TEM", "VIP", "BEL", "RAI", "DOR", "FEI", "APH", "BAL" };
+        static int nt;
+        int pos = (int)rw32(0x5783C4), cur = (int)rw32(0x5783C0), tgt = -1;
+        if (pos >= 0 && pos <= 2) { const char *tb = (const char *)m2.prog + 0xE4DD0; const char *q = memchr(tb, nm[lastm][pos], 39); tgt = q ? (int)(q - tb) : -1; }
+        else if (pos == 3) tgt = 38;
+        nt++;
+        if (tgt >= 0) {
+            if (cur < tgt) { if (nt % 4 == 0) m2_inputs.in2 &= (uint8_t)~LV_RIGHT; }
+            else if (cur > tgt) { if (nt % 4 == 0) m2_inputs.in2 &= (uint8_t)~LV_LEFT; }
+            else if (nt % 8 == 4) m2_inputs.in2 &= (uint8_t)~LV_SHOT;
+        }
+        if (log) fprintf(log, "%llu name entry pos %d cur %d want %d\n", (unsigned long long)m2.frame, pos, cur, tgt);
+        st = IDLE; t = 0; return;
+    }
+    /* M2_BOTLADDER=1 (user, 2026-12-04): both bots play the 1P arcade ladder and never continue. A bot that lost a
+     * CPU fight lets the continue screen run out, then coins in and challenges the other board (versus on the
+     * challenge screen); the loser of that versus lets its continue run out and coins in to play the ladder alone
+     * (right lever on the challenge screen: 0x503A7C = 0, status 0x23, link.md 0x18CB0). With the other board out of
+     * a game, or after a game that ended without a loss (the ladder finished), it plays the ladder alone (user's
+     * answers). Continue screen = state 14 (stages.md); game over 15, 25, 26, 16, then attract (mode 1). The coin
+     * alone enters the game (run cn1: state 3 before any start press; rt1); state 0 (0x18B10) then goes by the
+     * partner status: state 1 (challenge screen) when available, state 3 (alone) when not, waits on 0xFF.
+     * Review (workflow wf_e972145a-c56): the partner statuses 0x14, 0x62, 0x63 (a lost round / its replay, rz1),
+     * 0x70, 0x71 (states 28-30) and 0x90, 0x91, 0xA0, 0xA1 (the ladder's end) count as "not available" though the
+     * partner is still in its game; a bot that wants to challenge holds its coin while the partner shows one of
+     * them (lad1 f43135: coined during the partner's lost round and went on alone). Known: a challenge confirmed
+     * just as the partner wins the last stage waits in state 2 (no timeout, 0x18F40) until the partner's game ends.
+     * Robot (user: a random robot each new game): every machine select after the first draws a machine id 0-7 from
+     * a generator seeded per board (the link id), M2_BOTMACH sets the first. */
+    static int ladder = -1, lwant, lvs, lprev = -1, lc;
+    static uint32_t lrng;
+    if (ladder < 0) {
+        ladder = getenv("M2_BOTLADDER") != NULL;
+        const char *lk = getenv("M2_LINK"), *c = lk ? strrchr(lk, ':') : NULL;
+        lrng = 4242u + (c ? (uint32_t)atoi(c + 1) * 7919u : 0u);
+    }
+    if (ladder) {
+        if (gs == 10 && lprev != 10) lvs = *(int32_t *)(m2.workram + 0x3A7C) != 0;
+        if (gs == 14 && lprev != 14) {
+            lwant = !lvs;   /* lost to the CPU: challenge; lost a versus: alone */
+            if (log) fprintf(log, "%llu ladder: lost %s, no continue, next %s\n", (unsigned long long)m2.frame, lvs ? "versus" : "cpu", lwant ? "challenge" : "alone");
+        }
+        lprev = (int)gs;
+        if (gs == 14 || gs == 15 || gs == 25 || gs == 26 || gs == 16) { st = IDLE; t = 0; return; }   /* let the game end */
+        if (gs == ~0u) {   /* out of the game: coin (in0 bit 0), 3 frames every 200 */
+            int ps = *(uint16_t *)(m2.workram + 0x24F4);   /* partner status */
+            int hold = lwant && (ps == 0x14 || ps == 0x62 || ps == 0x63 || ps == 0x70 || ps == 0x71 || ps == 0x90 || ps == 0x91 || ps == 0xA0 || ps == 0xA1);
+            if (!hold && lc++ % 200 < 3) m2_inputs.in0 &= (uint8_t)~0x01;
+            st = IDLE; t = 0; return;
+        }
+        if (gs == 0) { st = IDLE; t = 0; return; }   /* state 0 decides by the partner status alone */
+        if (gs == 1) {   /* challenge screen: versus (left, bit 7) to challenge, alone (right, bit 6) otherwise; then a
+                          * new shot press confirms once the timer 0x503A10 <= 0x27F */
+            static int cc;
+            int tm = *(int32_t *)(m2.workram + 0x3A10), vs = *(int32_t *)(m2.workram + 0x3A7C);
+            cc++;
+            if (lwant && !vs) m2_inputs.in2 &= (uint8_t)~LV_LEFT;
+            else if (!lwant && vs) m2_inputs.in2 &= (uint8_t)~LV_RIGHT;
+            else if (tm <= 0x27F && cc % 10 < 3) m2_inputs.in2 &= (uint8_t)~LV_SHOT;
+            if (log) fprintf(log, "%llu ladder: challenge screen want %d vs %d timer %d\n", (unsigned long long)m2.frame, lwant, vs, tm);
+            st = IDLE; t = 0; return;
+        }
+        if (gs == 3) lwant = 0;   /* in a game alone: the next one is alone unless it loses to the CPU */
+    }
     static int retire = -1, vrounds, vthr, out, partlost, partend, joined, lastvs, prevgs;
     static uint32_t rr;
     if (retire < 0) {
@@ -715,7 +792,8 @@ void bot_inputs(void)
         static int selects;
         if (gs == 4 && lastgs != 4) {
             selects++;
-            if (selects > 1 && !getenv("M2_BOTKEEP")) mach = (int)((rw32(0x503A98) + 1) & 7);
+            if (selects > 1 && ladder) { lrng = lrng * 1103515245u + 12345u; mach = (int)((lrng >> 8) & 7); }   /* ladder: random (above) */
+            else if (selects > 1 && !getenv("M2_BOTKEEP")) mach = (int)((rw32(0x503A98) + 1) & 7);
         }
         lastgs = gs;
     }
@@ -746,6 +824,26 @@ void bot_inputs(void)
         st = IDLE; t = 0; return;
     }
     if (gs != 10) { st = IDLE; t = 0; aimok = 0; return; }   /* fight only */
+    {   /* measuring aid M2_BOTRTEST=<n>: no other input; in each fight, 60 frames in, hold the right shot n frames;
+         * logs heat obj+0x1EC, ready obj+0x1DE and the own shot slots (kind byte P+0x200+32i, 32 slots) that turned
+         * non-zero this frame */
+        static int rt = -2, rf0; static uint8_t pk[32]; static uint32_t pgs;
+        if (rt == -2) { const char *e = getenv("M2_BOTRTEST"); rt = e ? atoi(e) : -1; }
+        if (rt >= 0) {
+            static int ft;
+            if (pgs != 10) ft = 0;
+            pgs = gs; ft++;
+            int hold = ft > 60 && ft <= 60 + rt;
+            static int dsh = -1; if (dsh < 0) dsh = getenv("M2_BOTRTDASH") != NULL;
+            if (dsh && ft >= 50 && ft < 53) { m2_inputs.in1 &= (uint8_t)~(LV_RIGHT | 0x02); m2_inputs.in2 &= (uint8_t)~(LV_RIGHT | 0x02); }   /* M2_BOTRTDASH: a side dash (levers right + turbo) first */
+            if (hold) m2_inputs.in2 &= (uint8_t)~LV_SHOT;
+            int nw = 0;
+            for (int i = 0; i < 32; i++) { uint8_t k = rb(P + 0x200 + 32 * i); if (k && !pk[i]) nw++; pk[i] = k; }
+            if (log && ft > 50 && ft < 140 + rt) fprintf(log, "%llu rtest ft %d hold %d heat %d rdy %d new %d act %d\n", (unsigned long long)m2.frame, ft, hold, (int)*(int16_t *)(m2.workram + (P + 0x1EC - 0x500000)), rb(P + 0x1DE), nw, rs(P + 0x172));
+            (void)rf0;
+            return;
+        }
+    }
     int myid = rb(P + 0x64);   /* machine id */
     if (myid != pid) { pid = myid; if (myid >= 0 && myid < 8) load_turn_params(myid); }
 
@@ -803,6 +901,19 @@ void bot_inputs(void)
         qt = 0;
         if (pick >= 0) shotlock = (int)G[G_SHOTLOCK].v;
     }
+    {   /* rapid fire (user, 2026-12-04: hold the button for rapid fire weapons). Only the R latch re-arms while held
+         * (weapons.md, 0x27024-0x27054). Runs rtf0-7 (R held 240 frames, standing, against the CPU): Viper II,
+         * Fei-Yen and Bal-Bas-Bow fire on while held, every 9 / 9 / 10 frames, until R's ready bit 0 clears (heat
+         * 183 / 143 / 363); a refilled gauge does not restart a held button. The others fire once per press. So for
+         * those three an R shot from the ground is held while R stays ready, the opponent aimed at and the robot on
+         * the ground, and released for an L or C press. */
+        static int rhold;
+        int rapid = (myid & 7) == 1 || (myid & 7) == 5 || (myid & 7) == 7;
+        int gnd = act == 0 || act == 15 || act == 16 || act == 17;
+        if (fire == 3 && rapid && gnd) rhold = 1;
+        if (rhold && (!(rb(P + 0x1DE) & 1) || !aimed || !gnd || firec || firel)) rhold = 0;
+        if (!fire && rhold) r |= LV_SHOT;
+    }
     if (fire) { fire--; r |= LV_SHOT; }
     if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */
     if (firel) { firel--; l |= LV_SHOT; }
@@ -858,14 +969,18 @@ void bot_inputs(void)
                 }
         } else if (jtest) {
             if ((act == 0 || act == 16) && ++jtt > 120) { st = JSHOT; t = 0; jtt = 0; jfired = 0; }
-        } else if (!v2 && G[G_CQ].v > 0.5f && close && los && !odown && (ground || act == 11)) {
+        } else if (!v2 && G[G_CQ].v > 0.5f && close && los && !odown && tc < 0 && (ground || act == 11)) {
             br = 1;
+            /* user (2026-12-04): guard is ineffective against projectiles. Code: a hit in action 11 is cancelled only
+             * when it is the close-range hit, +0x4C == 16 (damage.md, 0x34130); a shot's hit goes through. So with a
+             * shot coming (tc >= 0, threat(): enemy shot slots and blasts) this branch is not taken: the C block and
+             * the dodge branches below handle it. */
             /* close combat: attack with a yellow option at once (measured, workflow wf_0aad7e02-e94: from a stand or
              * a walk, shot state +0x170 == 1; R bit1 -> action 2, L bit1 -> action 3, both shots with C bit1 ->
              * action 4 (0x37E10 press code); a fresh inward + shot while walking sideways -> action 14, which keeps
              * sliding, the melee C variant with C bit1). The pick: the highest weight among the options not bored
              * of (each use adds 1 to its rating, so the attacks rotate instead of one repeated). With no attack:
-             * guard (levers inward) when a shot is coming, else circle: a sideways walk plus the stick turn toward the
+             * circle: a sideways walk plus the stick turn toward the
              * opponent (both levers sideways, one up / one down; runs sv_T1-T3: a locked circle at distance 57-70,
              * about 0.6-0.76 degrees per frame around the opponent). */
             /* review (workflow wf_99d91415-0e9): C close from a sideways walk lunged and missed (av_swC), from a stand
@@ -897,10 +1012,12 @@ void bot_inputs(void)
                     if (log) fprintf(log, "%llu close attack %d (r %d l %d c %d) dist %.0f\n", (unsigned long long)m2.frame, pick, rb1 != 0, lb1 != 0, cb1 != 0, dist);
                 }
             }
-            if (act == 11 && pick != 3) { l |= LV_RIGHT; r |= LV_LEFT; }   /* in the guard: keep it (the counter from the guard is R / L with inward held, av_g11R) */
+            /* in the guard: keep it only while a shot is coming or the counter (R / L with inward held, av_g11R) is
+             * being pressed (a coming shot no longer enters this branch: see above); held otherwise the bot stood in the guard with no shot coming (user: bots stuck guarding;
+             * run lad1 f48623-48718: act 11, shot state 0, tc -1, levers inward for 98 frames) */
+            if (act == 11 && (fire || firel || pick == 1 || pick == 2)) { l |= LV_RIGHT; r |= LV_LEFT; }
             else if (pick < 0 && !fire && !firel && !firec) {   /* not while an attack press runs: inward + shot would be the guard attack */
-                if (tc >= 0) { l |= LV_RIGHT; r |= LV_LEFT; }   /* shot coming: guard, levers inward */
-                else if (ground && (!lock || (cwant && shot == 1 && !shotlock))) {   /* unlocked: stand and turn to set the lock (the attacks need it); C close next: stand for it */
+                if (ground && (!lock || (cwant && shot == 1 && !shotlock))) {   /* unlocked: stand and turn to set the lock (the attacks need it); C close next: stand for it */
                     turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), lock ? PM_LOCK : ad <= 0x17FF ? PM_WIN : PM_OUT);
                     if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
                 } else if (ground) {

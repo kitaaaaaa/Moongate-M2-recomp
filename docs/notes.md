@@ -1464,3 +1464,40 @@ over), circle the opponent, use the side guard attacks more, and use the dash ce
   - Apharmd vs Dorkas: base 3/0/5/6, 4500 and 6/0/1/5, 3623; ccf64 52 picks (C 27, R 17, L 3, guard 5), 15/4/27/15,
     4569 and 28 picks (C 15, R 7, L 3, guard 3), 7/3/15/12, 5766.
   - Dash C presses: base 0, ccf 9-15 per bot.
+
+## Arcade ladder cycle, name entry, guard and rapid fire (2026-12-04)
+
+- Ladder cycle (user: both bots try to complete the 1P arcade ladder; a bot that loses cannot continue and has to
+  challenge the other; the loser of that goes back to the ladder; answers: with the other board out of a game, or
+  after finishing the ladder, play the ladder again; a random robot each new game). M2_BOTLADDER=1 (bot.c): on the
+  continue screen (state 14) the bot presses nothing; the game ends (15, 25, 26, 16, attract); out of the game it
+  coins in every 200 frames. The coin alone enters the game (cn1, rt1); state 0 goes to the challenge screen (state
+  1) when the partner is available, else on alone (state 3). On the challenge screen it takes versus (left) after a
+  lost CPU fight, alone (right, 0x503A7C = 0, status 0x23) after a lost versus or a finished ladder. Review
+  (workflow wf_e972145a-c56): the partner statuses 0x14, 0x62, 0x63, 0x70, 0x71, 0x90, 0x91, 0xA0, 0xA1 count as
+  "not available" while the partner is still in its game, so a bot that wants to challenge holds its coin while the
+  partner shows one of them (run lad1 f43135: it had coined during the partner's lost round and gone on alone).
+  Known: a challenge confirmed just as the partner wins the last stage waits in state 2 (no timeout, 0x18F40) until
+  the partner's game ends; with CONTINUE OFF (not the linked backups' setting) a CPU loss skips state 14 and the bot
+  would go on alone. Robot: each machine select after the first draws a machine 0-7 (per-board seed). Runs lad1 /
+  lad3 (60000 frames, Temjin vs Raiden start, VERY HARD): CPU loss -> no continue -> coin -> challenge -> versus;
+  versus loser -> coin -> challenge screen -> alone.
+- Name entry (user: the bot enters initials at the score screen; the first 3 letters of the machine it played:
+  TEM VIP BEL RAI DOR FEI APH BAL). State 23 (stages_late.md): the bot moves the cursor 0x5783C0 through the table
+  0xE4DD0 (read from the program ROM) with one-frame lever presses every 4 frames, enters each letter with a shot
+  press, then the end character (index 38). Run nam2 (stgF3's script to f14780, then the bot, M2_BOTFROM test aid):
+  0x5784E8..EA = "TEM" at f15026 / 15210 / 15314, end at f15394 (timer 30 s).
+- Guard (user: bots get stuck guarding; guard is ineffective against projectiles). Code: a hit in action 11 is
+  cancelled only when +0x4C == 16, the close-range hit (damage.md, 0x34130); a shot's hit goes through. The close
+  combat branch no longer guards on a coming shot (the C block / dodge branches take it), and in the guard the
+  levers stay inward only while the guard counter is pressed. Before: run lad1 f48623-48718, act 11 with no shot
+  coming for 98 frames (both bots guarding next to each other stood still); after: longest 24-30 frames (lad2/lad3).
+- Rapid fire (user: hold the button for rapid fire weapons). Only the R latch re-arms while held (weapons.md
+  0x27024). Runs rtf0-7 (R held 240 frames standing): Viper II, Fei-Yen and Bal-Bas-Bow fire on every 9 / 9 / 10
+  frames until R's ready bit 0 clears (heat 183 / 143 / 363), 14 / 15 / 12 shots; a refilled gauge does not
+  restart a held button; the others fire once. In a dash a 3-frame press already gives the full burst (rte vs rtd:
+  Viper II 6 shots every 5 frames, Fei-Yen 3, Bal-Bas-Bow 4, Temjin 4, held or not). So the bot holds R after a
+  ground R shot on those three while R stays ready, the opponent aimed at and the robot on the ground; released for
+  L / C presses. Run rpf1 (Viper II vs CPU): ground holds of 50-120 frames.
+- Test aids: M2_BOTFROM=<frame> (no bot input before it), M2_BOTRTEST=<n> (hold R n frames 60 frames into each
+  fight, log heat / ready / new own shot slots), M2_BOTRTDASH=1 (a side dash first).

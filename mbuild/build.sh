@@ -34,6 +34,8 @@ for f in src/video/m2video.c src/video/glload.c src/platform/input_win.c src/pla
   INCLUDE= "$CC" -c -O1 -g -std=c11 -D_CRT_SECURE_NO_WARNINGS -Wno-unused-function -I$SDL/include -Isrc -o "work/obj/$(basename "$f" .c).o" "$f"
 done
 INCLUDE= "$CC" -g -o work/von.exe $(ls work/obj/*.o | grep -v -e '/main[.]o') -lopengl32 -lgdi32 -luser32 -lwinmm -lws2_32 $SDL/lib/x64/SDL3.lib -Wl,/subsystem:windows -Wl,/entry:mainCRTStartup
+# the bot training viewer (docs/notes.md "Training viewer"); assets from tools/trainview_assets.sh
+INCLUDE= "$CC" -O1 -g -std=c11 -D_CRT_SECURE_NO_WARNINGS -Wno-unused-function -Isrc -o work/trainview.exe src/trainview.c work/obj/m2video.o work/obj/glload.o -lopengl32 -lgdi32 -luser32 -Wl,/subsystem:windows -Wl,/entry:mainCRTStartup
 
 # The Relay set (MAME vonr; docs/notes.md "Relay set"): its own i960 program, the rest of the board as above.
 # ROMs from VONR_ROMS (default ../work/vonr/roms); skipped when they are not there.

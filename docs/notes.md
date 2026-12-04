@@ -885,6 +885,26 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
     counts that drop as damage, learn_tick does not.
   - Fix (review workflow wf_9a6c4d5a-1db): results.txt has CRLF line ends, and learn.py read it in text mode while
     keeping a byte offset, so a backlog was partly read twice (lrn2: frame 115559 counted twice); it now reads bytes.
+- Training viewer (user, 2026-12-04: a futuristic program for the training progress, in-engine with game assets;
+  cool graphs and bars more than raw numbers, but based on the real data; game font and HUD only; its own exe).
+  mbuild/work/trainview.exe [--assets prefix] [--scale n] <learn dir 1> <learn dir 2> (src/trainview.c): the game's
+  2D layer and flat polygons through src/video/m2video.c, with a snapshot of the game's char RAM, palette, colour
+  tables and data ROM 0x2E00000-0x2FFFFFF (tools/trainview_assets.sh: linked bot fight, M2_DUMP at f2500; M2_DUMP now
+  also writes xlat and data; files in work/trainview/, game data, not committed). Per board: generation (big timer
+  digits), the 8 pool members as health-gauge bars (length = mean score within the pool's range, the one playing in
+  the enemy-bar colour, its number blinking at the HIT!! cadence after a new fight), fights played as weapon-gauge
+  pips, mean scores in the distance-readout digits (red set when negative), a bar graph of each finished generation's
+  best (player colour) and mean (weapon colour) plus the live generation, and the last 3 fights (font D, damage dealt).
+  Assets measured by workflow wf_2bdaf003-3a7 (work/scratch/trainview: renderer spec, font_table.txt, hud_table.md):
+  - Fonts: C (yellow 8x16, table 0x2EA10D0, | 0xC000, ascii 0x20-0x5F), D0-D3 (variable width, tables 0x2EA11D0 /
+    14D0 / 17D0 / 1AD0 from prog 0x1D260, entries {ptr, width}, name = cell | 0x8000). Big timer digits 3x4 tiles
+    (0 = C509-C514 .. 9 = C567-C572); distance digits 1x2 (chars 0x600.. / 0x610.., | 0x8000 or | 0xC000).
+  - Briefing grid: layer 3, 2x2 block B657 B300 / B65A B65B (f2200); drawn here without bit 15, since with it the
+    grid lines drew over the bars. Chars and palettes of all of these were identical at f2200, 2400, 3000, 3500.
+  - Gauges are polygons, not tiles (window 9, run gc f2500, th / luma now in the scratch POLYDUMP): backing th0
+    0x80C0 th3 0 luma 255, 1-px outline th0 0x00C0 th3 0 luma 254, fill th0 0x00C0 luma 255 with th3 0x2240 (player
+    health), 0x7040 (enemy health), 0x0040 (weapon gauges).
+  - Machine names: ids 0-7 select.md, 8 JAGUARANDI / 9 Z-GRADT machine_8_9.md (table 0x192A0).
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

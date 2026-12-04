@@ -55,8 +55,9 @@ static void report(void)
         const char *d = getenv("M2_DUMP");
         if (d) {
             const struct { const char *n; uint8_t *p; size_t s; } r[] = { { "tile", m2.tile_ram, 0x10000 }, { "char", m2.char_ram, 0x80000 },
-                                                                        { "work", m2.workram, 0x100000 }, { "pal", m2.pal_page, 0x10000 }, { "backup", m2.backup, 0x10000 } };
-            for (int i = 0; i < 5; i++) {
+                                                                        { "work", m2.workram, 0x100000 }, { "pal", m2.pal_page, 0x10000 }, { "backup", m2.backup, 0x10000 },
+                                                                        { "xlat", m2.xlat_page, 0xC000 }, { "data", m2.data + 0xE00000, 0x200000 } };
+            for (int i = 0; i < 7; i++) {   /* xlat = colour tables, data = data ROM 0x2E00000-0x2FFFFFF (font tables; trainview) */
                 char fn[512];
                 snprintf(fn, sizeof fn, "%s_%s.bin", d, r[i].n);
                 FILE *f = fopen(fn, "wb");

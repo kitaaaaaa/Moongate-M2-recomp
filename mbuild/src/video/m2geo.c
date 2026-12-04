@@ -458,7 +458,7 @@ static float luminance(uint32_t attr, V3 normal, float dotl, float dotp, int spe
 /* SMOOTH SHADING (graphics option, not the hardware: the polygon ROM holds one normal per face, and the
  * hardware lights each polygon with it, one brightness per polygon). Per object, a first pass collects at
  * every corner position (model space, exact) the face normals meeting there; a corner's normal is the sum
- * of those less than 90 degrees from the polygon's own (faces turned away keep a hard edge), lit by the
+ * of those less than 45 degrees from the polygon's own (sharper folds keep a hard edge; user, 2026-12-04, was 90), lit by the
  * same formula. Measured on Segal's large models: hundreds of neighbouring faces are 50-90 degrees apart. */
 #define SM_SLOTS 8192
 static struct { uint32_t key[3]; int used; int n; float nrm[12][3]; } sm[SM_SLOTS];
@@ -492,7 +492,7 @@ static V3 sm_normal(const V3 *p, V3 f)
     r.x = r.y = r.z = 0;
     for (int i = 0; i < sm[h].n; i++) {
         float d = sm[h].nrm[i][0] * f.x + sm[h].nrm[i][1] * f.y + sm[h].nrm[i][2] * f.z;
-        if (d > 0.0f) { r.x += sm[h].nrm[i][0]; r.y += sm[h].nrm[i][1]; r.z += sm[h].nrm[i][2]; }   /* under 90 degrees */
+        if (d > 0.70710678f) { r.x += sm[h].nrm[i][0]; r.y += sm[h].nrm[i][1]; r.z += sm[h].nrm[i][2]; }   /* under 45 degrees (user, 2026-12-04: try 45; was 90) */
     }
     float l = sqrtf(r.x * r.x + r.y * r.y + r.z * r.z);
     if (l < 1e-6f) return f;

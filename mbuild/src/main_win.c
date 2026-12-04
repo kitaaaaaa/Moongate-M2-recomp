@@ -120,6 +120,7 @@ int main(int argc, char **argv)
     const char *roms = "../roms/vonu";
     int gamma = 1, scale = 2, mute = 0;
     for (int i = 1; i < argc; i++) {
+        if (m2_link_arg(argv[i])) continue;
         if (!strcmp(argv[i], "--mute")) mute = 1;   /* sound board runs, nothing is played (second linked window) */
         else if (!strcmp(argv[i], "--no-gamma")) gamma = 0;
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -133,9 +134,8 @@ int main(int argc, char **argv)
     RegisterClassA(&wc);
     RECT r = { 0, 0, 496 * scale, 384 * scale };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    char title[96] = "Virtual-On (measurement build)";   /* linked windows: the board number from M2_LINK name:board */
-    { const char *lk = getenv("M2_LINK"), *c = lk ? strrchr(lk, ':') : NULL;
-      if (c && c[1]) snprintf(title, sizeof title, "Virtual-On (measurement build) - board %s", c + 1); }
+    char title[400];   /* linked windows: the role (link options) or the board number (M2_LINK name:board) */
+    snprintf(title, sizeof title, m2_link_desc()[0] ? "%s - %s" : "%s", m2_title(), m2_link_desc());
     hwnd = CreateWindowA("gunblade", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
                          r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
     HGLRC rc;

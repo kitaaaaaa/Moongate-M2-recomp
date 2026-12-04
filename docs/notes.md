@@ -1063,7 +1063,56 @@ prog.bin; copro and sound objects reused from mbuild. Runs (work/vonr/runs):
   check shared[1]. The vonr program makes every cabinet a relay with FG 0, so in this model no board starts the node
   count. The real link firmware (read statically, docs/sections/link_board.md): only a master (mode 1) starts the
   node count and relays are not counted, so a Relay cabinet needs a master and exactly one slave (normal von/vonu
-  cabinets) in the ring for "Network Total Nodes: 2"; Relay cabinets alone never link. Not run yet.
+  cabinets) in the ring for "Network Total Nodes: 2"; Relay cabinets alone never link. (Superseded by the network
+  link below.)
+
+- Linked (2026-12-03, network link below): with a vonu master and slave and vonr as relay the network forms (relay
+  node id 1 of 2) and the Relay shows the fight live (window captures work/runs/nlrelay/c45-c80.png: both robots,
+  the HUD and timer, a blinking "LIVE" caption, the KO replay).
+- What the Relay program draws once linked, from the code only (workflow vonr-after-link, wf_422985bf-7b2; answer
+  in work/scratch/vonr_render/answer.md): no game of its own; each frame it copies the two received blocks
+  (0x1A12700 + n*0x700 → 0x5024E0 / 0x502BE0, checked with (+0x02 ^ 0xAE5E) == +0x556), rebuilds both robots from
+  them (kind 3 copy 0xC3980; kind 1 0xC3CE0 fed from the slot), follows the players' states (35-state machine table
+  0xF1D90), draws with a new spectator camera 0xC6FE0 (aims at the robots' midpoint, distance from their spacing,
+  8 timed orbit phases) and the only new text "LIVE" (0xC04C0, drawn by 0xC04D0 while bit 5 of 0x5032F4 is set).
+
+## Network link (port change, user's choice 2026-12-03)
+
+The user: "skip emulating the real network hardware entirely and do a modern implementation where master/relay/slave
+work over lan, local tcp, or the internet". The MAME-style link simulation (shared-memory queues) is gone; the link
+board's Z80 and uPD72103A are not emulated. mbuild/src/board/netlink.c is a TCP hub; model2.c fills the link board's
+shared RAM the way the firmware EPR-18643A leaves it (docs/sections/link_board.md, read statically, not run):
+- shared[0] = 1 when the network is up (0xFF when it goes down), [2] node id, [3] node count (relays not counted),
+  [4] relays upstream. Master id 1, slaves S+1 .. 2 in ring order, count S+1.
+- Each frame a player sends its 0x700-byte block (shared 0x2000) and receives 0xE00 bytes at 0x2000 + [0x14]: its
+  upstream neighbour's block, then the block before that (the ring's shift register). Ring order: master, then the
+  slaves in the order they became ready.
+- Relays (the Relay program writes mode 0) watch: each gets the view of a relay between the last slave and the master
+  (id 1; data = last slave's block, then the master's). **Port choice, not the firmware:** a relay's own block is not
+  passed on, so relays never change what the players receive (on the real ring it would be; vonu reads only its
+  upstream neighbour's block, link_board.md gap G8). Relays never hold the players up and may join at any time.
+- Players run in lockstep: frame e waits for the data of frame e - delay (--link-delay, default 0). A player that
+  leaves or goes 30 s without data takes the network down; it forms again when a master and a slave are ready.
+- FG reads as before (bit 7 = ZFG inverted, flipped each vblank while the network is down, once at CN = 1 and once per
+  received frame; bit 0 = the last value written). The CN = 1 flip is needed: the game spins on FG bit 7 right after
+  enabling the board (0xC6504) and does not reach a vblank in that loop.
+- Unchanged board facts: no board unless a link option or M2_LINK is given (CN reads bit 0 set); frame size 0x0E00
+  preset at [0x12].
+
+Use (von.exe / von_boot.exe; the Relay program is vonr.exe / vonr_boot.exe):
+- `--master[=port]` hosts (default port 7300; Windows Firewall asks the first time a build listens).
+- `--slave=host[:port]`, `--relay=host[:port]` (relay: vonr only; vonr refuses --master / --slave).
+- `--link-delay=n` frames of input delay for players over a slow connection.
+- --master / --slave set the game's role when it enables the link board (0x5770B1 = 1 / 2, 0x503A04 = 0 / 1, as
+  link_setup 0x18920 does from the backup setting); the backup settings are not changed.
+- M2_LINK=<name>:<n> (tools: runbot.sh, runvs.sh, the watch windows) still works: board 0 hosts on a port made from
+  the name, the others connect on this computer, the role comes from the backup settings, and the boot waits up to
+  10 s for the network. A Relay can join a watch pair as `M2_LINK=<name>:2` with vonr.exe.
+- Checked: master + slave + relay headless (nl2-nl4 in work/runs) and windowed with bots (work/runs/nlrelay); runbot
+  nl5 (both standalone boards) plays; the watch windows (botvs20) link at frame 366 on both boards. Whether linked
+  runs are as reproducible as with the old 10 s connection wait is **not measured**.
+- Build: build.sh compiles netlink.c, links ws2_32, and builds vonr.exe / vonr_boot.exe from VONR_ROMS (default
+  work/vonr/roms) with model2.c compiled -DVONR (vonr program ROM names, launch_colours off).
 
 ## Systems documented in separate sections (docs/sections/)
 

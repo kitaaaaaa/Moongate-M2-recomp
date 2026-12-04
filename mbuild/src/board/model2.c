@@ -45,7 +45,11 @@ static void load32_word(uint8_t *dst, const char *dir, const char *even, const c
 static void load_roms(const char *dir)   /* MAME ROM_START( vonu ) */
 {
     m2.prog = calloc(1, 0x200000);
+#ifdef VONR   /* the Relay set (MAME vonr): only the lower program ROMs differ (docs/notes.md "Relay set") */
+    load32_word(m2.prog + 0x000000, dir, "epr-18671.15", "epr-18672.16", 0x80000);
+#else
     load32_word(m2.prog + 0x000000, dir, "epr-18828b.15", "epr-18829b.16", 0x80000);
+#endif
     load32_word(m2.prog + 0x100000, dir, "epr-18666.13", "epr-18667.14", 0x80000);
     m2.data = calloc(1, 0x2000000);
     load32_word(m2.data + 0x000000, dir, "mpr-18648.11", "mpr-18649.12", 0x400000);
@@ -164,6 +168,7 @@ static void timer_write(int i, uint32_t v)
 
 static void uart_pins(void);
 static void comm_tick(void);
+static int link_node;
 
 /* PORT CHANGE (the user's choice, 2026-12-03; docs/notes.md "Launch sequence ocean colour"): the launch after the
  * machine confirm issues no colour request for the ocean (rows 29/61/93), so it showed the last attract stage's colours.
@@ -188,7 +193,6 @@ static void launch_colours(void)
     }
     prev_phase = phase;
 }
-static int link_node;
 
 void m2_scheduler(I960 *c)
 {
@@ -222,7 +226,9 @@ void m2_scheduler(I960 *c)
         }
         if (m2.intena & 1) { m2.intreq |= 1; irq_update(); }
         if (link_node >= 0) comm_tick();   /* MAME: m_m2comm->check_vint_irq() after the vblank interrupt */
+#ifndef VONR   /* vonu RAM addresses; not checked for the Relay program */
         launch_colours();
+#endif
         if (m2.on_frame) m2.on_frame();
         next = (int64_t)m2.next_vblank;
         for (int i = 0; i < 4; i++)
@@ -232,216 +238,191 @@ void m2_scheduler(I960 *c)
     c->next_event = next;
 }
 
-/* ---------------- link board (M2COMM), as MAME without its network simulation ----------------
+/* ---------------- link board: network link (src/board/netlink.c) ----------------
  * 0x1a00000-0x1a03fff shared RAM, 0x1a04000 CN (enable), 0x1a04002 FG (flag); mirror 0x10000.
- * (MAME sets Power Sled's frame offset to 0x180; that only matters for its network simulation.) */
+ * The real board (Z80 + uPD72103A ring) is not emulated (user's choice, 2026-12-03). The shared RAM is filled as the
+ * board's firmware leaves it (docs/sections/link_board.md); the transport is TCP (netlink.c).
+ * Options (m2_link_arg): --master[=port], --slave=host[:port], --relay=host[:port], --link-delay=frames.
+ * M2_LINK=<name>:<n> (the measurement tools): n 0 hosts on a port made from the name, others connect to it on this
+ * computer; the role is the one in the game's backup settings, and the boot waits up to 10 s for the network. */
+#include "netlink.h"
 static uint8_t comm_shared[0x4000];
 static uint8_t comm_cn, comm_fg, comm_zfg;
-
-/* Two boards linked (M2_LINK=<name>:<0|1>, one process per board). The link board's firmware is modelled as MAME's
- * M2COMM_SIMULATION (ref/mame/m2comm.cpp: cn_w, comm_tick at vblank, read_fg on FG reads, frame sync on), with its
- * TCP sockets replaced by two one-way message queues in a shared memory block "Local\m2link_<name>". A board's
- * "sockets" count as connected once the other board has enabled its link board (MAME opens them in comm_tick). */
-#define LINK_MSG 0x1000          /* bytes per queued frame (MAME dataSize = frameSize + 1 = 0xE01 for frameSize 0xE00) */
-#define LINK_SLOTS 256
-typedef struct { volatile LONG head, tail; uint8_t msg[LINK_SLOTS][LINK_MSG]; } LinkQueue;
-typedef struct { volatile LONG listening[2]; LinkQueue q[2]; } LinkShm;   /* q[n] = messages to board n */
-static LinkShm *link_shm;
-static int link_node = -1;       /* -1: no link (empty slot / passive model); set by link_init */
-static int link_enable, link_id, link_alive, link_count, link_timer, link_zfg_delay;
-static const int link_framesync = 1, link_frameoffset = 0x1c0;
-static uint8_t link_buf[LINK_MSG];
-static int link_log;   /* DEBUG: M2_LINKLOG=1 prints the control messages and state changes */
+static int link_node = -1;       /* -1: no link board fitted (CN reads bit 0 set) */
+static int link_force;           /* --master 1, --slave 2, --relay 3: role asked for on the command line */
+static int link_host_port = -1;  /* >= 0: host the hub on this port */
+static char link_peer[256];      /* host to connect to */
+static int link_peer_port = NL_PORT, link_wait, link_delay, link_log;
+static int link_up, link_mode, link_mode_written, link_ready_sent, link_waited;
+static uint32_t link_gen, link_e;
 
 int m2_link_on(void) { return link_node >= 0; }
+const char *m2_title(void)
+{
+#ifdef VONR
+    return "Virtual-On Relay (measurement build)";
+#else
+    return "Virtual-On (measurement build)";
+#endif
+}
+
+static void link_hostport(const char *s, char *host, size_t n, int *port)
+{
+    const char *c = strrchr(s, ':');
+    if (c && strchr(s, ':') == c) { snprintf(host, n, "%.*s", (int)(c - s), s); *port = atoi(c + 1); }   /* host:port */
+    else if (s[0] == '[' && c && c[-1] == ']') { snprintf(host, n, "%.*s", (int)(c - s - 2), s + 1); *port = atoi(c + 1); }   /* [v6]:port */
+    else snprintf(host, n, "%s", s);
+}
+
+int m2_link_arg(const char *a)   /* 1 if a is a link option */
+{
+    if (!strcmp(a, "--master")) { link_force = 1; link_host_port = NL_PORT; }
+    else if (!strncmp(a, "--master=", 9)) { link_force = 1; link_host_port = atoi(a + 9); }
+    else if (!strncmp(a, "--slave=", 8)) { link_force = 2; link_hostport(a + 8, link_peer, sizeof link_peer, &link_peer_port); }
+    else if (!strncmp(a, "--relay=", 8)) { link_force = 3; link_hostport(a + 8, link_peer, sizeof link_peer, &link_peer_port); }
+    else if (!strncmp(a, "--link-delay=", 13)) link_delay = atoi(a + 13);
+    else return 0;
+    return 1;
+}
+
+const char *m2_link_desc(void)
+{
+    static char d[300];
+    if (link_force == 1) snprintf(d, sizeof d, "master (port %d)", link_host_port);
+    else if (link_force == 2) snprintf(d, sizeof d, "slave of %s", link_peer);
+    else if (link_force == 3) snprintf(d, sizeof d, "relay of %s", link_peer);
+    else { const char *e = getenv("M2_LINK"), *c = e ? strrchr(e, ':') : NULL; if (c) snprintf(d, sizeof d, "board %s", c + 1); else d[0] = 0; }
+    return d;
+}
 
 static void link_init(void)
 {
-    const char *e = getenv("M2_LINK");
-    if (!e) return;
-    const char *colon = strrchr(e, ':');
-    if (!colon) { fprintf(stderr, "M2_LINK=<name>:<0|1>\n"); exit(2); }
-    char name[200];
-    snprintf(name, sizeof name, "Local\\m2link_%.*s", (int)(colon - e), e);
-    link_node = atoi(colon + 1) & 1;
     link_log = getenv("M2_LINKLOG") != NULL;
-    HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(LinkShm), name);
-    if (!h) { fprintf(stderr, "M2_LINK: CreateFileMapping failed\n"); exit(2); }
-    link_shm = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(LinkShm));
-    if (!link_shm) { fprintf(stderr, "M2_LINK: MapViewOfFile failed\n"); exit(2); }
-    link_shm->listening[link_node] = 0;
-    link_shm->q[link_node].head = link_shm->q[link_node].tail = 0;
-    fprintf(stderr, "link: board %d on %s\n", link_node, name);
-}
-
-static int link_connected(void) { return link_shm->listening[link_node] && link_shm->listening[link_node ^ 1]; }
-
-static int read_frame(int dataSize)   /* MAME read_frame: one whole message, or 0 */
-{
-    LinkQueue *q = &link_shm->q[link_node];
-    if (q->tail == q->head) return 0;
-    memcpy(link_buf, q->msg[q->tail % LINK_SLOTS], (size_t)dataSize);
-    MemoryBarrier();
-    q->tail++;
-    if (link_log && link_buf[0] >= 0xfc) fprintf(stderr, "link: frame %llu recv %02x %02x %02x\n", (unsigned long long)m2.frame, link_buf[0], link_buf[1], link_buf[2]);
-    return dataSize;
-}
-
-static void send_frame(int dataSize)  /* MAME send_frame; a full queue waits for the other board to read */
-{
-    if (link_log && link_buf[0] >= 0xfc) fprintf(stderr, "link: frame %llu send %02x %02x %02x (connected %d)\n", (unsigned long long)m2.frame, link_buf[0], link_buf[1], link_buf[2], link_connected());
-    if (!link_connected()) return;
-    LinkQueue *q = &link_shm->q[link_node ^ 1];
-    while (q->head - q->tail >= LINK_SLOTS) Sleep(1);
-    memcpy(q->msg[q->head % LINK_SLOTS], link_buf, (size_t)dataSize);
-    MemoryBarrier();
-    q->head++;
-}
-
-static void send_data(int frameType, int frameStart, int frameSize, int dataSize)
-{
-    link_buf[0] = (uint8_t)frameType;
-    for (int i = 0; i < frameSize; i++) link_buf[1 + i] = comm_shared[frameStart + i];
-    send_frame(dataSize);
-}
-
-static void link_frame_size(int *frameStart, int *frameSize, int *frameOffset, int *dataSize)
-{
-    *frameStart = 0x2000;
-    *frameSize = comm_shared[0x13] << 8 | comm_shared[0x12];
-    *frameOffset = *frameStart | comm_shared[0x15] << 8 | comm_shared[0x14];
-    *dataSize = *frameSize + 1;
-    if (*dataSize > LINK_MSG || *frameOffset + *frameSize > 0x4000) { fprintf(stderr, "link: frame size %x offset %x out of range\n", *frameSize, *frameOffset); exit(2); }
-}
-
-/* MAME's receive loop while the link is up (shared by comm_tick and read_fg). With frame sync, a board that is not
- * the master waits here for the master's vsync message; if nothing arrives for 5 s the link counts as lost
- * (MAME: the rx socket closed -> linkalive 2). */
-static void link_receive(int isMaster, int isSlave, int isRelay)
-{
-    int frameStart, frameSize, frameOffset, dataSize;
-    link_frame_size(&frameStart, &frameSize, &frameOffset, &dataSize);
-    DWORD t0 = GetTickCount();
-    do {
-        int recv = read_frame(dataSize);
-        while (recv > 0) {
-            int idx = link_buf[0];
-            if (idx <= link_count) {
-                for (int j = 0; j < frameSize; j++) comm_shared[frameOffset + j] = link_buf[1 + j];
-                comm_zfg ^= 1;
-                if (isSlave) send_data(link_id, frameStart, frameSize, dataSize);
-                else if (isRelay) send_frame(dataSize);
-            } else if (idx == 0xfc) {
-                link_timer = 0;
-                if (!isMaster) send_frame(dataSize);
-            }
-            recv = read_frame(dataSize);
-        }
-        if (link_timer == 1) {
-            if (GetTickCount() - t0 > 5000) { fprintf(stderr, "link: rx connection lost\n"); link_alive = 2; link_timer = 0; break; }
-            Sleep(0);
-        }
-    } while (link_timer == 1);
-}
-
-static void comm_tick(void)   /* MAME m2comm_device::comm_tick, called at vblank */
-{
-    if (!link_enable) return;
-    int frameStart, frameSize, frameOffset, dataSize;
-    link_frame_size(&frameStart, &frameSize, &frameOffset, &dataSize);
-    int isMaster = (comm_fg == 1 || comm_shared[1] == 1);
-    int isSlave = (comm_fg == 0 && comm_shared[1] == 2);
-    int isRelay = (comm_fg == 0 && comm_shared[1] == 0);
-    if (link_alive == 2) { comm_shared[0] = 0xff; return; }
-    if (link_log && link_alive == 0 && m2.frame % 60 == 0)
-        fprintf(stderr, "link: frame %llu waiting: connected %d master %d slave %d role %02x timer %d\n", (unsigned long long)m2.frame, link_connected(), isMaster, isSlave, comm_shared[1], link_timer);
-    if (link_alive == 0) {
-        comm_shared[0] = 0; comm_shared[2] = 0xff; comm_shared[3] = 0xff;
-        link_shm->listening[link_node] = 1;          /* MAME: open the rx socket / connect the tx socket */
-        /* Wait in wall-clock time (up to 10 s) for the other board, so neither board spins emulated frames in the
-         * boot FG poll 0xC6504 (that spin made linked runs differ; docs/notes.md "Measurement build hooks"). */
-        { DWORD t0 = GetTickCount(); while (!link_connected() && GetTickCount() - t0 < 10000) Sleep(1); }
-        if (link_connected()) {
-            comm_zfg ^= 1;
-            if (link_log && m2.frame < 372) fprintf(stderr, "link: frame %llu tick zfg -> %d\n", (unsigned long long)m2.frame, comm_zfg);
-            int recv = read_frame(dataSize);
-            while (recv > 0) {
-                int idx = link_buf[0];
-                if (idx == 0xff) {
-                    if (isMaster) { link_id = 1; link_count = link_buf[1]; link_timer = 0; }
-                    else { if (isSlave) link_buf[1]++; send_frame(dataSize); }
-                } else if (idx == 0xfe) {
-                    if (isSlave) { link_id = link_buf[1]; link_count = link_buf[2]; link_buf[1]--; send_frame(dataSize); }
-                    else if (isRelay) { link_id = 0; link_count = link_buf[2]; send_frame(dataSize); }
-                    fprintf(stderr, "link: established - id %02x of %02x (frame %llu)\n", link_id, link_count, (unsigned long long)m2.frame);
-                    link_alive = 1;
-                    comm_shared[0] = 1; comm_shared[2] = (uint8_t)link_id; comm_shared[3] = (uint8_t)link_count;
-                }
-                recv = link_alive == 0 ? read_frame(dataSize) : 0;
-            }
-            if (isMaster && link_alive == 0) {
-                if (link_timer == 1) { link_buf[0] = 0xff; link_buf[1] = 1; link_buf[2] = 0; send_frame(dataSize); }
-                else if (link_timer == 0) {
-                    link_buf[0] = 0xfe; link_buf[1] = (uint8_t)link_count; link_buf[2] = (uint8_t)link_count; send_frame(dataSize);
-                    fprintf(stderr, "link: established - id %02x of %02x (frame %llu)\n", link_id, link_count, (unsigned long long)m2.frame);
-                    link_alive = 1;
-                    comm_shared[0] = 1; comm_shared[2] = (uint8_t)link_id; comm_shared[3] = (uint8_t)link_count;
-                } else link_timer--;
-            }
-        }
+    const char *e = getenv("M2_LINK");
+    if (!link_force && e) {
+        const char *colon = strrchr(e, ':');
+        if (!colon) { fprintf(stderr, "M2_LINK=<name>:<board>\n"); exit(2); }
+        unsigned h = 5381;
+        for (const char *p = e; p < colon; p++) h = h * 33 + (uint8_t)*p;
+        int port = 20000 + (int)(h % 20000);
+        if (atoi(colon + 1) == 0) link_host_port = port;
+        snprintf(link_peer, sizeof link_peer, "127.0.0.1");
+        link_peer_port = port;
+        link_wait = 1;
     }
-    if (link_alive == 1) {
-        link_receive(isMaster, isSlave, isRelay);
-        link_timer = link_framesync;
-        if (isMaster) {
-            send_data(link_id, frameStart, frameSize, dataSize);
-            link_buf[0] = 0xfc; link_buf[1] = 1; send_frame(dataSize);
-        }
-        link_zfg_delay = 2;
+#ifdef VONR
+    if (link_force == 1 || link_force == 2) { fprintf(stderr, "the Relay program is always a relay: use --relay=<master's address>\n"); exit(2); }
+#else
+    if (link_force == 3) { fprintf(stderr, "--relay is for the Relay program (vonr.exe); this program is a master or a slave\n"); exit(2); }
+#endif
+    if (!link_force && !e) return;
+    link_node = 0;
+    if (link_host_port >= 0) {
+        if (nl_host(link_host_port)) exit(2);
+        snprintf(link_peer, sizeof link_peer, "127.0.0.1");
+        link_peer_port = link_host_port;
     }
+    nl_client(link_peer, link_peer_port);
 }
 
-static void read_fg(void)     /* MAME m2comm_device::read_fg */
+/* --master / --slave on the normal program: when the game enables the link board (CN = 1, 0xC64FC), its role is set
+ * the way link_setup 0x18920 sets it from the backup link setting (link.md): master 0x5770B1 = 1, 0x503A04 = 0;
+ * slave 0x5770B1 = 2, 0x503A04 = 1. The role is printed and written to the board after this (0xC6594, 0xC6664).
+ * The backup settings are not changed. */
+static void link_force_role(void)
 {
-    if (link_zfg_delay > 0) { link_zfg_delay--; return; }
-    if (link_alive == 1)
-        link_receive(comm_fg == 1 || comm_shared[1] == 1, comm_fg == 0 && comm_shared[1] == 2, comm_fg == 0 && comm_shared[1] == 0);
+#ifndef VONR
+    if (link_force != 1 && link_force != 2) return;
+    *(uint8_t *)(m2.workram + 0x770B1) = link_force == 1 ? 1 : 2;
+    *(uint32_t *)(m2.workram + 0x3A04) = link_force == 1 ? 0 : 1;
+#endif
 }
 
-static void cn_write(uint8_t v)  /* MAME cn_w (simulation) */
+static void link_apply(const uint8_t *d)   /* received data at 0x2000 + [0x14] */
+{
+    int off = 0x2000 | (comm_shared[0x15] << 8 | comm_shared[0x14]);
+    int n = NL_DATA;
+    if (off + n > 0x4000) n = 0x4000 - off;
+    if (n > 0) memcpy(comm_shared + off, d, (size_t)n);
+    comm_zfg ^= 1;
+}
+
+static void comm_tick(void)   /* at vblank */
+{
+    if (!comm_cn) return;
+    NlEvents ev;
+    nl_poll(&ev);
+    if (ev.reconnected) link_ready_sent = 0;
+    if (ev.down && link_up) {
+        link_up = 0; comm_shared[0] = 0xFF;
+        fprintf(stderr, "link: network down (frame %llu)\n", (unsigned long long)m2.frame);
+    }
+    if (ev.up && link_ready_sent) {
+        link_up = 1; link_gen = ev.gen; link_e = 0;
+        comm_shared[0] = 1; comm_shared[2] = (uint8_t)ev.id; comm_shared[3] = (uint8_t)ev.count; comm_shared[4] = (uint8_t)ev.relup;
+        fprintf(stderr, "link: network up, node id %d of %d (frame %llu)\n", ev.id, ev.count, (unsigned long long)m2.frame);
+    }
+    if (!link_up) {
+        comm_zfg ^= 1;   /* the boot handshake (0xC6504 / 0xC6644) waits for FG bit 7 to change */
+        if (link_mode_written && !link_ready_sent && nl_connected()) { nl_ready(link_mode); link_ready_sent = 1; }
+        if (link_wait && link_ready_sent && !link_waited) { link_waited = 1; nl_wait_up(10000); }
+        return;
+    }
+    static uint8_t d[NL_DATA];
+    if (link_mode != 0) {   /* player: lockstep */
+        nl_block(link_gen, link_e, comm_shared + 0x2000);
+        if (link_e >= (uint32_t)link_delay) {
+            int r = nl_take(link_e - (uint32_t)link_delay, d, 30000);
+            if (r <= 0) {
+                link_up = 0; comm_shared[0] = 0xFF;
+                fprintf(stderr, "link: %s (frame %llu)\n", r < 0 ? "network down" : "no data for 30 s, link dropped", (unsigned long long)m2.frame);
+                if (!r) { nl_reset(); link_ready_sent = 0; }
+                return;
+            }
+            link_apply(d);
+        }
+        link_e++;
+    } else if (nl_take(NL_ANY, d, 0) > 0) link_apply(d);   /* relay: watches, never holds the players up */
+}
+
+static void cn_write(uint8_t v)
 {
     comm_cn = v & 1;
     if (link_node < 0) { if (!comm_cn) comm_zfg = comm_cn = comm_fg = 0; return; }
-    if (!comm_cn) { link_enable = 0; comm_zfg = comm_cn = comm_fg = 0; return; }
-    link_enable = 1; link_id = 0; link_alive = 0; link_count = 0; link_timer = 0xe8;
+    if (link_up || link_ready_sent) nl_reset();
+    link_up = link_ready_sent = link_mode_written = link_waited = 0;
+    if (!comm_cn) { comm_zfg = comm_fg = 0; return; }
     if (link_log) fprintf(stderr, "link: frame %llu CN=1\n", (unsigned long long)m2.frame);
-    memset(comm_shared, 0, sizeof comm_shared);
+    memset(comm_shared, 0, sizeof comm_shared);   /* as MAME's cn_w: frame size 0x0E00 at [0x12] */
     comm_shared[0x01] = 0x02;
     comm_shared[0x12] = 0x00; comm_shared[0x13] = 0x0e;
-    comm_shared[0x14] = link_frameoffset & 0xff; comm_shared[0x15] = link_frameoffset >> 8;
-    comm_tick();
+    comm_shared[0x14] = 0xc0; comm_shared[0x15] = 0x01;
+    link_force_role();
+    comm_zfg ^= 1;   /* MAME's cn_w runs comm_tick, which flips ZFG: the game spins on FG bit 7 right after CN = 1 (0xC6504) */
 }
 
 static void comm_byte_read(uint32_t a, uint8_t *v)
 {
-    (void)comm_shared; (void)comm_cn; (void)comm_fg; (void)comm_zfg;
-    if (link_node < 0) { *v = 0xff; return; }   /* VO measurement build: no link board fitted unless M2_LINK (von/setup_von.py) */
+    if (link_node < 0) { *v = 0xff; return; }   /* no link board fitted unless a link option or M2_LINK is given */
     uint32_t o = a & 0xffff;
     if (o < 0x4000) *v = comm_shared[o];
     else if (o == 0x4000) *v = (uint8_t)(comm_cn | 0xfe);
-    else if (o == 0x4002) {
-        if (link_node >= 0) read_fg();
-        *v = (uint8_t)(comm_fg | (uint8_t)(~comm_zfg << 7) | 0x7e);
-        static unsigned n;
-        if (link_log && (++n <= 40 || (n & (n - 1)) == 0 || (m2.frame >= 360 && m2.frame < 380))) fprintf(stderr, "link: frame %llu FG read #%u = %02x\n", (unsigned long long)m2.frame, n, *v);
-    }
+    else if (o == 0x4002) *v = (uint8_t)(comm_fg | (uint8_t)(~comm_zfg << 7) | 0x7e);   /* as MAME's fg_r */
     else *v = 0;
+    { static unsigned n; if (link_log && o == 0x4002 && comm_cn && ++n < 30) fprintf(stderr, "link: frame %llu FG read %02x\n", (unsigned long long)m2.frame, *v); }
 }
 
 static void comm_byte_write(uint32_t a, uint8_t v)
 {
     uint32_t o = a & 0xffff;
-    if (o < 0x4000) comm_shared[o] = v;
+    { static unsigned n; if (link_log && ++n < 60) fprintf(stderr, "link: frame %llu write %04x = %02x\n", (unsigned long long)m2.frame, o, v); }
+    if (o < 0x4000) {
+        comm_shared[o] = v;
+        if (o == 1 && comm_cn) {   /* the game's mode byte: 0 relay, 1 master, 2 slave */
+            if (link_ready_sent && v != link_mode) { nl_reset(); link_ready_sent = link_up = 0; }
+            link_mode = v; link_mode_written = 1;
+        }
+    }
     else if (o == 0x4000) cn_write(v);
     else if (o == 0x4002) comm_fg = v & 1;
 }

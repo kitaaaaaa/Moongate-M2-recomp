@@ -35,5 +35,9 @@ typedef struct M2 {
 extern M2 m2;
 /* romdir holds the gunblade set's files. eeprom_path NULL = blank EEPROM, not saved. */
 void m2_init(const char *romdir, const char *eeprom_path);
+/* link options (--master[=port], --slave=host[:port], --relay=host[:port], --link-delay=n): 1 if a is one; call before m2_init */
+int m2_link_arg(const char *a);
+const char *m2_link_desc(void);
+const char *m2_title(void);
 
 #endif

@@ -230,10 +230,14 @@ static struct { const char *n; float v; } G[] = {
      * shot with the highest guard weight) or a side dash toward the detour side; the jump shot only after cov_n of
      * these tries without the line of sight coming back, or when neither is possible. */
     { "cover", 1 }, { "cov_n", 4 },   /* > 0.5: queue the next shot 15 frames after a shot (QOK) */   /* > 0.5: C first while the opponent is in a jump */
+    /* Close-in dash (user: the bots need to attack more confidently, close in from far away; run conf0: 45% of fight
+     * frames 300+ apart, where the bot only walked in): fd_far > 0.5 forward-dashes when locked, in sight and farther
+     * than far_dist, sharing the forward-dash attack's cooldown and boredom rating, and fires from the dash like it. */
+    { "fd_far", 1 },
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
@@ -572,13 +576,24 @@ void bot_inputs(void)
             firec = 3; shotlock = (int)G[G_SHOTLOCK].v;   /* incoming shot my C destroys: fire C (homes on the opponent, whence it came) */
         } else if (G[G_DODGE].v > 0.5f && tc >= 0 && ground && (bok(MV_DODGE) || bok(MV_JUMP)) && !(firec || (!v2 && shotlock > 5 && blockable))) {   /* dodge */
             br = 3;
-            int jd = !v2 && (act == 0 || act == 16) && bok(MV_JUMP) && (rnd < G[G_JDODGE].v || !bok(MV_DODGE));
+            /* user: jump less when standing still, speed is your friend. Runs jst / jwk / jds (Temjin): a jump from a
+             * stand moved 0 in its 143 frames, from a sideways walk about 15 then hung, from a dash 34-42 then hung; a
+             * side dash alone covered 314 (dso). So no jump dodge from a stand: a side dash, or when dashes are bored a
+             * walk off the shot's path. */
+            int jd = !v2 && act == 16 && bok(MV_JUMP) && (rnd < G[G_JDODGE].v || !bok(MV_DODGE));
             if (jd) { st = JSHOT; t = 0; jfired = 0; bore[MV_JUMP] += 1; }
             else if (bok(MV_DODGE)) { st = DASH; t = 0; side = dside; bore[MV_DODGE] += 1; }
+            else if (dside > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }
+            else if (dside < 0) { l |= LV_LEFT; r |= LV_LEFT; }
         } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && bok(MV_FDASH) && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             br = 4;
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
+            bore[MV_FDASH] += 1;
+        } else if (!v2 && G[G_FDFAR].v > 0.5f && !fdcd && bok(MV_FDASH) && lock && los && !odown && dist > G[G_FAR].v &&
+                   (act == 0 || act == 16)) {
+            br = 11;   /* close-in dash: forward (along the yaw, so only when locked) from beyond far_dist */
+            st = DASH; t = 0; side = 0; fdcd = (int)G[G_FDCD].v;
             bore[MV_FDASH] += 1;
         } else if (cover_try) {   /* behind cover: guard attack, else dash around (see "cover" gene) */
             br = 5;
@@ -589,7 +604,7 @@ void bot_inputs(void)
                 st = DASH; t = 0; side = detour; covtry++; bore[MV_DODGE] += 1;
             } else if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }   /* guard shot still locked out: walk the detour */
             else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
-        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && bok(MV_JUMP) && lock && !odown && !los && los_air && (act == 0 || act == 16) &&
+        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && bok(MV_JUMP) && lock && !odown && !los && los_air && act == 16 &&   /* not from a stand (above) */
                    ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
             br = 6;
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
@@ -715,8 +730,8 @@ void bot_inputs(void)
         if (kd >= 73 && kd <= 78) { lz++; if (rs(P + 0x200 + k * 0x20 + 2) & 0x400) lzh++; }
     }
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f rr %d rl %d sl %d\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
-                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh, br, bore[MV_JUMP]);
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh, br, bore[MV_JUMP], rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, shotlock);
 }

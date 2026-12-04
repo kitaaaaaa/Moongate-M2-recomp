@@ -900,6 +900,33 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   possible. Genes cover, cov_n. From cover, Temjin jt1 → jt7: jump shots 8 → 1, guard attacks 0 → 15, dashes 3 → 6;
   Raiden jt4 → jt8: jump shots 1 → 0, guard attacks 0 → 4, dashes 0 → 1 (single runs). Which guard shots clear a
   wall is not established (Temjin's guard L flies in an arc: vy +2.06, −0.08 per frame, special_shots.md).
+- Confidence (user, 2026-12-03: the bots need to attack more confidently; of the measured options the user chose
+  "close in from far away" and "shoot more often"). Run conf0 (Temjin vs Raiden, default genes, 12000 frames, the
+  watch-window set-up): 54% of fight frames 300+ apart (mean distance 289) while far_dist is 150; beyond fd_max (250)
+  the bot only walked in. Dodges took 28% / 37% of the two bots' fight frames, jump dodges about 200 frames each.
+  - Close-in dash (gene fd_far, default on, log br 11): forward dash when locked, in sight, the opponent not down,
+    standing or walking and farther than far_dist; shares the forward-dash attack's cooldown fd_cd and boredom
+    rating and fires from the dash like it. Forward is along the yaw, hence the lock condition. Runs (same set-up,
+    test exe von_botc.exe): cfb (fd_far 0) reproduced conf0 frame for frame; cf1 (on): 300+ apart 54% → 12.7% /
+    12.4%, mean distance 289 → 167 / 165, 7-8 close-in dashes per bot, fight frames 7525 → 6754 / 6952; scores
+    2551 / 1791 → 1592 / 2917 (single runs, zero-sum matchup).
+  - Shooting rate: shotlock 15 / 8 / 4 (cf1 / cf8 / cf4) gave 44-53 presses per fight minute either way, so the
+    bot's own wait is not the limit. Log fields rr / rl (R / L ready bit 0) and sl (shotlock) were added; run cr1
+    (= cf1): of the frames where the bot was aimed, standing or walking and the shot state was 1, none (bot 0) and
+    31 of 6952 (bot 1) went without a press. The rest of the fight: in a dash or jump 47% / 43%, opponent down (no
+    firing by rule) 11% / 12%, no line of sight 10% / 9%, own shot or other actions (hits 19 / 20 / 21, C shot 1,
+    guard attack 14) the remainder. So more shots can only come from inside dashes and jumps or from fewer of them;
+    whether the game takes more than one shot per dash or jump is **not measured**. shotlock stays 15.
+  - Standing jumps (user: jump less when standing still, speed is your friend). Runs (tools/run2.sh, Temjin, M2_WW
+    on action and x / z): jst, outward from a stand at f2450: actions 22, 23, 24, 25, 0 at f2593, x / z unchanged the
+    whole time; jwk, the same after a sideways walk: x 68.8 → 82.7 by f2480 (z −60 → −51.5), then still to the end;
+    jds / jds2, outward 20 / 40 frames into a right dash: action 35 (dash jump), x moved 34 / 42 more and then
+    stayed for the rest of the jump (130-150 frames); dso, the dash alone: action 31 for 91 frames, x 4 → 318. In
+    cr1, jump starts from action 0 were bot 0 15 of 31 (jump turn 10, jump dodge 3, jump shot 2), bot 1 8 of 28.
+    Now the jump dodge and the jump shot start only from a walk (action 16); a standing dodge is a side dash, or a
+    walk off the shot's path when dashes are bored. Jump turns are unchanged (cancelled after 13-22 frames; user:
+    a critical strategy). Run js1 (same set-up): standing jump dodges / shots 5 / 2 → 0 / 0, standing jump turns
+    11 / 6; airborne 26.7% / 18.5% → 20.1% / 24.8% (bot 1 jump-dodged from walks 7 times); single run.
 
 ## Playing the game (window build, added 2026-12-02)
 

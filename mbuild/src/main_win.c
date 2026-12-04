@@ -9,6 +9,7 @@
 #include <string.h>
 #include "board/model2.h"
 #include "board/m2io.h"
+#include "board/billboard.h"
 #include "video/glload.h"
 #include "video/m2video.h"
 #include "platform/input_win.h"
@@ -79,6 +80,7 @@ static void on_frame(void)
     input_update(hwnd);
     { extern void script_inputs(void); script_inputs(); }   /* test runs: M2_SCRIPT (src/script.c) */
     { extern void bot_inputs(void); bot_inputs(); }   /* M2_BOT=1 (src/bot.c) */
+    { extern void outputs_window_update(const char *); outputs_window_update(m2_link_desc()[0] ? m2_link_desc() : m2_title()); }   /* --outputs */
     RECT r;
     GetClientRect(hwnd, &r);
     /* 3D screen offsets from the tile chip's sync registers (MAME horizontal_sync_w / vertical_sync_w),
@@ -120,7 +122,7 @@ int main(int argc, char **argv)
     const char *roms = "../roms/vonu";
     int gamma = 1, scale = 2, mute = 0;
     for (int i = 1; i < argc; i++) {
-        if (m2_link_arg(argv[i])) continue;
+        if (m2_link_arg(argv[i]) || outputs_arg(argv[i])) continue;
         if (!strcmp(argv[i], "--mute")) mute = 1;   /* sound board runs, nothing is played (second linked window) */
         else if (!strcmp(argv[i], "--no-gamma")) gamma = 0;
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);

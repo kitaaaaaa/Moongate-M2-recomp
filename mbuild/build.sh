@@ -26,11 +26,11 @@ if [ ! work/obj/copro_von.o -nt work/gen/copro_von.c ]; then
   INCLUDE= "$CC" -c -O1 -std=c11 -D_CRT_SECURE_NO_WARNINGS -Wno-unused-label -Isrc/copro -o work/obj/copro_von.o work/gen/copro_von.c &
 fi
 wait
-for f in src/cpu/i960_rt.c src/board/model2.c src/board/netlink.c src/board/m2io.c src/video/m2geo.c src/main.c src/script.c src/bot.c src/snd/m68k_rt.c src/snd/scsp.c src/snd/sndboard.c; do
+for f in src/cpu/i960_rt.c src/board/model2.c src/board/netlink.c src/board/billboard.c src/cpu/z80.c src/board/m2io.c src/video/m2geo.c src/main.c src/script.c src/bot.c src/snd/m68k_rt.c src/snd/scsp.c src/snd/sndboard.c; do
   INCLUDE= "$CC" -c -O1 -g -std=c11 -D_CRT_SECURE_NO_WARNINGS -Wno-unused-function -I$SDL/include -Isrc -o "work/obj/$(basename "$f" .c).o" "$f"
 done
-INCLUDE= "$CC" -g -o work/von_boot.exe $(ls work/obj/*.o | grep -v -e main_win -e m2video -e glload -e input_win) $SDL/lib/x64/SDL3.lib -lwinmm -lws2_32
-for f in src/video/m2video.c src/video/glload.c src/platform/input_win.c src/main_win.c; do
+INCLUDE= "$CC" -g -o work/von_boot.exe $(ls work/obj/*.o | grep -v -e main_win -e m2video -e glload -e input_win -e outputs_win) $SDL/lib/x64/SDL3.lib -lwinmm -lws2_32
+for f in src/video/m2video.c src/video/glload.c src/platform/input_win.c src/platform/outputs_win.c src/main_win.c; do
   INCLUDE= "$CC" -c -O1 -g -std=c11 -D_CRT_SECURE_NO_WARNINGS -Wno-unused-function -I$SDL/include -Isrc -o "work/obj/$(basename "$f" .c).o" "$f"
 done
 INCLUDE= "$CC" -g -o work/von.exe $(ls work/obj/*.o | grep -v -e '/main[.]o') -lopengl32 -lgdi32 -luser32 -lwinmm -lws2_32 $SDL/lib/x64/SDL3.lib -Wl,/subsystem:windows -Wl,/entry:mainCRTStartup
@@ -59,7 +59,7 @@ EOF2
   wait
   INCLUDE= "$CC" -c -O1 -g -std=c11 -DVONR -D_CRT_SECURE_NO_WARNINGS -Wno-unused-function -I$SDL/include -Isrc -o work/vonr/obj/model2.o src/board/model2.c
   COMMON=$(ls work/obj/*.o | grep -v -e '/i960_[0-9]' -e '/i960_table[.]o' -e '/model2[.]o')
-  INCLUDE= "$CC" -g -o work/vonr_boot.exe work/vonr/obj/*.o $(echo "$COMMON" | grep -v -e main_win -e m2video -e glload -e input_win) $SDL/lib/x64/SDL3.lib -lwinmm -lws2_32
+  INCLUDE= "$CC" -g -o work/vonr_boot.exe work/vonr/obj/*.o $(echo "$COMMON" | grep -v -e main_win -e m2video -e glload -e input_win -e outputs_win) $SDL/lib/x64/SDL3.lib -lwinmm -lws2_32
   INCLUDE= "$CC" -g -o work/vonr.exe work/vonr/obj/*.o $(echo "$COMMON" | grep -v -e '/main[.]o') -lopengl32 -lgdi32 -luser32 -lwinmm -lws2_32 $SDL/lib/x64/SDL3.lib -Wl,/subsystem:windows -Wl,/entry:mainCRTStartup
   echo built von/work/vonr_boot.exe von/work/vonr.exe
 fi

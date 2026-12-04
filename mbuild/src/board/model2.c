@@ -10,6 +10,7 @@
 #include "../cpu/i960.h"
 #include "model2.h"
 #include "m2io.h"
+#include "billboard.h"
 #include "../snd/sndboard.h"
 
 #define CPU_HZ 25000000
@@ -229,6 +230,7 @@ void m2_scheduler(I960 *c)
 #ifndef VONR   /* vonu RAM addresses; not checked for the Relay program */
         launch_colours();
 #endif
+        billboard_run(FRAME_CYCLES / CPU_HZ);
         if (m2.on_frame) m2.on_frame();
         next = (int64_t)m2.next_vblank;
         for (int i = 0; i < 4; i++)
@@ -658,6 +660,7 @@ void m2_init(const char *romdir, const char *eeprom_path)
         }
     }
     link_init();
+    billboard_init(romdir);
     I960 *c = &m2.cpu;
     map_direct(0x000000, 0x200000, m2.prog, 0x200000, 0);
     map_direct(0x200000, 0x40000, m2.ram200, 0x40000, 1);

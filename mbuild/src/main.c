@@ -5,6 +5,7 @@
 #include <string.h>
 #include "board/model2.h"
 #include "board/m2io.h"
+#include "board/billboard.h"
 
 extern int i960_profile;
 void i960_profile_dump(int top);
@@ -121,7 +122,7 @@ int main(int argc, char **argv)
     const char *roms = "../roms/vonu";
     int pos = 0;
     for (int i = 1; i < argc; i++) {
-        if (m2_link_arg(argv[i])) continue;
+        if (m2_link_arg(argv[i]) || outputs_arg(argv[i])) continue;
         if (pos++ == 0) roms = argv[i];
         else stop_frame = strtoull(argv[i], NULL, 10);
     }

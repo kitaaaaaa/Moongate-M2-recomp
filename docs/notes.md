@@ -1114,6 +1114,32 @@ Use (von.exe / von_boot.exe; the Relay program is vonr.exe / vonr_boot.exe):
 - Build: build.sh compiles netlink.c, links ws2_32, and builds vonr.exe / vonr_boot.exe from VONR_ROMS (default
   work/vonr/roms) with model2.c compiled -DVONR (vonr program ROM names, launch_colours off).
 
+## Cabinet outputs: billboard and lamps (2026-12-03)
+
+The user asked for output displays for the 7-segment board and the scorekeeping. Sources: MAME model2.cpp (model2b
+config: I/O port E → `m_billboard->write`, port F → `lamp_output_w`) and MAME segabill.cpp / 315_5338a.cpp /
+segabill.lay (downloaded from github.com/mamedev/mame to work/scratch/billboard/, not committed).
+- epr-18022.ic2 (in the vonr archive, not in the vonu set) is the program of the Sega VERSUS CITY BILLBOARD CONTROL BD
+  837-11854: a Z80 (32 MHz / 4), 8 KB RAM at E000, a 315-5338A I/O chip at ports 20h-2Fh. Port A = DIP switches
+  (MAME default 0x3F), port B = the command byte the main board writes to its I/O port E, ports C/D/E/F = the four
+  digits (segments active low: digit 1, 0, 3, 2), port G = the two WINNER LEDs. IRQ0 at 32 MHz / 65536. MAME marks the
+  clock and the interrupt rate as not verified.
+- mbuild: src/cpu/z80.c (new Z80 interpreter; reviewed by workflow z80-core-review wf_349ce309-572, which found
+  prefix cycle counts 4 too high and INI/OUTI clearing C, both fixed; an earlier decode slip, LD (nn),HL and
+  LD (DE),A swapped, was found by running the firmware), src/board/billboard.c (the board), I/O port E/F hooks in
+  m2io.c, run each vblank from model2.c. The firmware passes its RAM test and ROM checksum (sum 0000) and runs its
+  interrupt-driven display refresh.
+- `--outputs` opens a window (src/platform/outputs_win.c): player 1 digits 0,1 and WINNER LED, player 2 digits 2,3 and
+  WINNER LED (MAME segabill.lay), the command byte, and port F bits (bit 0/1 coin counters as MAME; bits 2-7 shown as
+  "lamp 2".."lamp 7", their use in VO **unknown**). Headless builds log each change ("outputs: frame ..."). The ROM is
+  looked for in the ROM folder; for vonu give `--billboard-rom=<path to epr-18022.ic2>`.
+- Measured (run work/runs/bbvs, linked bot versus, headless): at power-on the board shows a start-up pattern
+  (f312-397); from the versus select (f2274) the game sends commands 1F 3F AD 90 A5 98 ...; both scores run a
+  segment chase animation while waiting, then show numbers (window capture work/runs/nlrelay/o3.png: player 1
+  " 1", player 2 "01"). Command bytes seen: A5 99 AD 9F 98 60 5F 7F 41 00 42 01 F0 20 1F 3F 91 97 FF F9 90 9B 93.
+  What each command means is **not decoded** (the firmware dispatches on the high nibble at 0x027B).
+- Port F measured: bit 0 pulses at each coin (f1608-1615); bits 0+2 = 05 at f4837-4847 (coin, then bit 2 alone).
+
 ## Systems documented in separate sections (docs/sections/)
 
 - link_board.md: the link board firmware EPR-18643A, the uPD72103A and what is not established.

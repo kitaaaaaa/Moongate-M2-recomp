@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "m2io.h"
+#include "billboard.h"
 
 /* ---------------- 93C46, 64 x 16 bits ---------------- */
 enum { E_RESET, E_START, E_CMD, E_READ, E_WDATA, E_DONE };
@@ -109,7 +110,8 @@ static void port_out(int n, uint8_t v)
         IO.ctrlmode = v & 1;
         ee_lines((v >> 6) & 1, (v >> 7) & 1, (v >> 5) & 1);
     }
-    /* ports E (billboard) and F (lamps) are not connected */
+    if (n == 4) billboard_cmd(v);   /* port E: the billboard board (MAME model2b: m_billboard->write) */
+    if (n == 5) outputs_lamps(v);   /* port F: lamps and coin counters (MAME lamp_output_w) */
 }
 
 static uint8_t port_in(int n)

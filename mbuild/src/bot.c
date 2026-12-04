@@ -836,7 +836,8 @@ void bot_inputs(void)
             int hold = ft > 60 && ft <= 60 + rt;
             static int dsh = -1; if (dsh < 0) dsh = getenv("M2_BOTRTDASH") != NULL;
             if (dsh && ft >= 50 && ft < 53) { m2_inputs.in1 &= (uint8_t)~(LV_RIGHT | 0x02); m2_inputs.in2 &= (uint8_t)~(LV_RIGHT | 0x02); }   /* M2_BOTRTDASH: a side dash (levers right + turbo) first */
-            if (hold) m2_inputs.in2 &= (uint8_t)~LV_SHOT;
+            static int mash = -2; if (mash == -2) { const char *e = getenv("M2_BOTRTMASH"); mash = e ? atoi(e) : 0; }
+            if (hold && (mash <= 0 || (ft - 61) % mash < 3)) m2_inputs.in2 &= (uint8_t)~LV_SHOT;   /* M2_BOTRTMASH=<p>: a 3-frame press every p frames instead of a hold */
             int nw = 0;
             for (int i = 0; i < 32; i++) { uint8_t k = rb(P + 0x200 + 32 * i); if (k && !pk[i]) nw++; pk[i] = k; }
             if (log && ft > 50 && ft < 140 + rt) fprintf(log, "%llu rtest ft %d hold %d heat %d rdy %d new %d act %d\n", (unsigned long long)m2.frame, ft, hold, (int)*(int16_t *)(m2.workram + (P + 0x1EC - 0x500000)), rb(P + 0x1DE), nw, rs(P + 0x172));
@@ -906,13 +907,18 @@ void bot_inputs(void)
          * Fei-Yen and Bal-Bas-Bow fire on while held, every 9 / 9 / 10 frames, until R's ready bit 0 clears (heat
          * 183 / 143 / 363); a refilled gauge does not restart a held button. The others fire once per press. So for
          * those three an R shot from the ground is held while R stays ready, the opponent aimed at and the robot on
-         * the ground, and released for an L or C press. */
-        static int rhold;
+         * the ground, and released for an L or C press.
+         * The others (user: weapons without rapid fire can be fired rapidly by pressing repeatedly): a press must be
+         * held about 3 frames (a 1-frame press every 2 frames gave no shot: releasing clears the latch, 0x27108);
+         * 3 frames on, 1 off, R held ready (runs rtm*_4, standing): Temjin a shot every 45 frames, Belgdor 16 (36-40
+         * once its gauge runs low), Raiden 34, Dorkas 30, Apharmd 53, each as soon as the last shot's animation ends.
+         * So for them the same rule repeats the press, 3 frames on, 1 off. */
+        static int rhold, rk;
         int rapid = (myid & 7) == 1 || (myid & 7) == 5 || (myid & 7) == 7;
         int gnd = act == 0 || act == 15 || act == 16 || act == 17;
-        if (fire == 3 && rapid && gnd) rhold = 1;
+        if (fire == 3 && gnd) { rhold = 1; rk = 0; }
         if (rhold && (!(rb(P + 0x1DE) & 1) || !aimed || !gnd || firec || firel)) rhold = 0;
-        if (!fire && rhold) r |= LV_SHOT;
+        if (!fire && rhold && (rapid || ++rk % 4 != 0)) r |= LV_SHOT;
     }
     if (fire) { fire--; r |= LV_SHOT; }
     if (firec) { firec--; r |= LV_SHOT; l |= LV_SHOT; }   /* both shots = C */

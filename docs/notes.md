@@ -1501,3 +1501,13 @@ over), circle the opponent, use the side guard attacks more, and use the dash ce
   L / C presses. Run rpf1 (Viper II vs CPU): ground holds of 50-120 frames.
 - Test aids: M2_BOTFROM=<frame> (no bot input before it), M2_BOTRTEST=<n> (hold R n frames 60 frames into each
   fight, log heat / ready / new own shot slots), M2_BOTRTDASH=1 (a side dash first).
+- Repeated R presses (user, 2026-12-04: weapons without rapid fire can be fired rapidly by pressing repeatedly). A
+  press must be held about 3 frames: a 1-frame press every 2 frames gave no shot (releasing clears the latch,
+  0x27108; runs rtm*_2). 3 frames on, 1 off with R ready (runs rtm*_4, standing): Temjin a shot every 45 frames,
+  Belgdor 16 (36-40 once its gauge runs low), Raiden 34, Dorkas 30, Apharmd 53, each as soon as the last shot's
+  animation ends. The bot's ground R shot on these machines now repeats the press (3 on, 1 off) under the same
+  rule as the rapid-fire hold. Not evaluated (user: build without further testing); one Temjin vs CPU pair
+  (msa0 / msb0, 12000 frames) had 43 / 91 ground R presses and 1583 / 902 damage dealt, a single noisy run.
+- Fei-Yen's C (user: it needs to be aimed before shooting): not changed. Kind 127 is slow (4.0) with turn limits
+  0xE0 / 0x135 (machine_5.md), unlike Raiden's non-homing laser; run fyc1 (20000 frames vs CPU): 8 ground C
+  presses, none hit. How its heading and homing work is not measured yet.

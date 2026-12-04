@@ -1156,6 +1156,17 @@ deck over the ocean, about f2180-2270) before state 5; a second shot press skips
   are not touched. Check (window build, same inputs as before): ocean blue at f2210 (coin f1600) and at f9610
   (coin f9000), the two pictures identical; hangar frame f2140 pixel-identical to the old build; the stage request at
   f2417 still loads the fight's row 29.
+- Horizon (user, 2026-12-04: after a continue the launch sky horizon was black; it should not be). Workflow
+  wf_19a834fa-1f2 (runs h1 / t1, one board M2_LINK=hzN:0, coin f1600, start f1700, CPU win, continue coin f7000 /
+  start f7050, confirm f7120): the horizon strip (6 polygons, window 3, colour base 0x186, palette 0xD6B5) uses rows
+  21/53/85 and the splash (colour base 0x1F8) rows 25/57/89; the launch loads neither. They held the last request:
+  attract request 3 (0x2FB6190 / 0x2FB6310, horizon dark brown 311800) or the continue screen's request 0x12 (f6990,
+  0x2FB7F90 / 0x2FB8110, horizon 000000). launch_colours() now also loads row 21 from 0x2FB6CD0 and row 25 from
+  0x2FB7E10 (power-on 0xE2D70 at f301; request 0xC 0xE3470 loads the same, and select state 3 stores request 0xC at
+  0xCF2B4 but overwrites it at 0xCF500 before a vblank acts on it). Test build: every row used by launch polygons equal
+  in both launches at six frame pairs, horizon 709aff in both. The first launch changes too (brown -> sky blue). The
+  fade 0x2A960 after the launch (f2139 / f7559) now reads these rows' power-on upper halves; whether that shows is not
+  measured. Row 27 (also power-on) is used by no launch polygon, not loaded.
 
 ## Relay set (MAME vonr, "Cyber Troopers Virtual-On - Relay (Japan)", MACHINE_NOT_WORKING; 2026-12-03)
 

@@ -175,7 +175,12 @@ static int link_node;
  * machine confirm issues no colour request for the ocean (rows 29/61/93), so it showed the last attract stage's colours.
  * On the frame the select block's phase (+0x0C, block 0x51C5B0 + [0x51C850]*0x54) turns 1 in mode 4 game state 4, load
  * colour-table row 29 from the power-on data 0x2FB6FD0 exactly as 0xE2C80 does (0xE2D70 / request 0xC): 64 RGB triples,
- * each byte through the u16 table 0x5775B0, stored at entries i and i+128 of the R, G and B rows. */
+ * each byte through the u16 table 0x5775B0, stored at entries i and i+128 of the R, G and B rows.
+ * User (2026-12-04): after a continue the launch sky horizon was black. Measured (workflow wf_19a834fa-1f2, runs h1 / t1):
+ * the horizon strip uses rows 21/53/85 (colour base 0x186) and the splash rows 25/57/89, which the launch never loads
+ * either: after a continue they held the continue screen's request 0x12 (0x2FB7F90, black), after attract the attract
+ * stage's. Rows 21 and 25 are now loaded from the power-on sources 0x2FB6CD0 / 0x2FB7E10 too, as request 0xC (0xE3470)
+ * does; test build: the horizon 709aff in both launches (was 311800 / 000000). */
 static void launch_colours(void)
 {
     static uint32_t prev_phase;
@@ -183,14 +188,17 @@ static void launch_colours(void)
     uint32_t n = *(uint32_t *)(m2.workram + 0x1C850);
     uint32_t phase = (mode == 4 && gs == 4 && n < 8) ? *(uint32_t *)(m2.workram + 0x1C5B0 + n * 0x54 + 0x0C) : 0;
     if (phase == 1 && prev_phase != 1) {
-        const uint8_t *s = m2.data + (0x2FB6FD0 - 0x2000000);
-        for (int ch = 0; ch < 3; ch++)
-            for (int i = 0; i < 64; i++) {
-                uint16_t v = *(uint16_t *)(m2.workram + 0x775B0 + 2 * s[3 * i + ch]);
-                uint8_t *row = m2.xlat_page + ch * 0x4000 + 29 * 0x200;
-                memcpy(row + 2 * i, &v, 2);
-                memcpy(row + 0x100 + 2 * i, &v, 2);
-            }
+        static const struct { int row; uint32_t src; } ld[3] = { { 21, 0x2FB6CD0 }, { 25, 0x2FB7E10 }, { 29, 0x2FB6FD0 } };
+        for (int k = 0; k < 3; k++) {
+            const uint8_t *s = m2.data + (ld[k].src - 0x2000000);
+            for (int ch = 0; ch < 3; ch++)
+                for (int i = 0; i < 64; i++) {
+                    uint16_t v = *(uint16_t *)(m2.workram + 0x775B0 + 2 * s[3 * i + ch]);
+                    uint8_t *row = m2.xlat_page + ch * 0x4000 + ld[k].row * 0x200;
+                    memcpy(row + 2 * i, &v, 2);
+                    memcpy(row + 0x100 + 2 * i, &v, 2);
+                }
+        }
     }
     prev_phase = phase;
 }

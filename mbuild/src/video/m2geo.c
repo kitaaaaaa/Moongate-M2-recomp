@@ -240,25 +240,31 @@ static uint16_t float_to_zval(float f, int32_t z_adjust)
     return 0xffff;
 }
 
+/* out holds 8 corners (MAME: verts_out[8]; M2Poly x[8]). A convex quad clipped by 4 planes stays within 8, but a
+ * twisted quad, or float rounding at a plane, can cross a plane more than twice: corners past 8 are dropped (counted
+ * and logged to stderr) instead of written past the arrays. (Board 1 of the linked watch run crashed at frame ~272000,
+ * 2026-12-04, writing past the 8-corner-per-polygon vertex buffer in m2video.c build_polygons.) */
+static unsigned clip_overflow;
 static int clip_polygon(const PV *v, int n, PV *out, Plane pl)
 {
-    int count = 0;
+    int count = 0, dropped = 0;
     float curdot = v[0].x * pl.n.x + v[0].y * pl.n.y + v[0].z * pl.n.z;
     int curin = curdot >= pl.d;
     for (int i = 0; i < n; i++) {
         const PV *cur = &v[i], *nxt = &v[(i + 1) % n];
-        if (curin) out[count++] = *cur;
+        if (curin) { if (count < 8) out[count++] = *cur; else dropped++; }
         float nextdot = nxt->x * pl.n.x + nxt->y * pl.n.y + nxt->z * pl.n.z;
         int nextin = nextdot >= pl.d;
         if (curin != nextin && !isnan(curdot) && !isnan(nextdot)) {
             float s = (pl.d - curdot) / (nextdot - curdot);
             PV o = { cur->x + (nxt->x - cur->x) * s, cur->y + (nxt->y - cur->y) * s, cur->z + (nxt->z - cur->z) * s,
                      cur->u + (nxt->u - cur->u) * s, cur->v + (nxt->v - cur->v) * s, cur->l + (nxt->l - cur->l) * s };
-            out[count++] = o;
+            if (count < 8) out[count++] = o; else dropped++;
         }
         curdot = nextdot;
         curin = nextin;
     }
+    if (dropped && clip_overflow++ < 100) fprintf(stderr, "clip: polygon past 8 corners, %d dropped\n", dropped);
     return count;
 }
 

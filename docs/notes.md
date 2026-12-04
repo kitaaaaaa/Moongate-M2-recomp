@@ -905,6 +905,12 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
     0x80C0 th3 0 luma 255, 1-px outline th0 0x00C0 th3 0 luma 254, fill th0 0x00C0 luma 255 with th3 0x2240 (player
     health), 0x7040 (enemy health), 0x0040 (weapon gauges).
   - Machine names: ids 0-7 select.md, 8 JAGUARANDI / 9 Z-GRADT machine_8_9.md (table 0x192A0).
+  - Ladder progress (user, 2026-12-04: a tall bar graph in the middle, best stage reached). bot.c writes <learn dir>/
+    ladder.txt "best cleared": best = the highest 1P stage index 0x503A80 (0..9) seen at a fight entry, cleared =
+    state 31 or 33 reached (a 1P match won at stage index 9, stages.md); read back at start, so it survives restarts
+    (empty until the boards run this build). One bar per board in the 16-pixel gap between the panels (x 240-256,
+    board 1 left): 10 gauge segments bottom-up, lit up to the best stage (player colour), all in the enemy colour
+    once cleared. Checked with sample files (best 4 / cleared): 5 segments lit / all lit.
 - C against a jumping opponent (user: a centre weapon from the ground is a good counter to a jumping opponent; gene
   c_air): C first while the opponent's action is 22 / 23 / 24 / 29. Runs ca0 / ca6 (bomb off): Temjin 5654 against
   7898 without; Apharmd identical to the run without (4639), so it did not change a decision there.

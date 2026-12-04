@@ -706,7 +706,7 @@ void bot_inputs(void)
     int oact = rs(O + 0x172), odown = !v2 && (oact == 19 || oact == 20 || oact == 21 || oact == 26);
     float dist = rf(P + 0x7C);
     int los = v2 ? 1 : line_of_sight(G[G_LOSH].v);
-    if (los) { detour = 0; covtry = 0; }
+    if (los) { if (detour && st == IDLE) { side = detour; strafe = 0; } detour = 0; covtry = 0; }   /* out of cover: keep walking out (user: move out while firing) */
     int aimed = (v2 ? ad <= 0x800 : lock) && !odown && los;
     int turn = 0, br = 0;   /* br: decision branch taken in IDLE (log) */
     uint8_t l = 0, r = 0;   /* pressed bits, inverted at the end */
@@ -808,14 +808,19 @@ void bot_inputs(void)
             bore[MV_FDASH] += 1;
         } else if (cover_try) {   /* behind cover: guard attack, else dash around (see "cover" gene) */
             br = 5;
-            if (gpick >= 0 && !shotlock && shot == 1) {
+            /* user (2026-12-04): shots blocked by an obstacle: move out of cover while firing. Before, about half of the
+             * locked frames with no line of sight were guard attacks from a stand behind the cover (runs dl*: 7037 of
+             * 14274 frames in action 14). Now with a detour side: walk it, and fire the guard attack only from that
+             * walk, which keeps sliding out (runs gsR / gsL); no detour found: as before, guard attack, then dash. */
+            if (detour && act == 16 && gpick >= 0 && !shotlock && shot == 1) {
                 if (gpick == 3) fire = 3; else if (gpick == 4) firel = 3; else firec = 3;
                 guard = 4; shotlock = (int)G[G_SHOTLOCK].v; covtry++;
-            } else if (detour && bok(MV_DODGE)) {
-                st = DASH; t = 0; side = detour; covtry++; bore[MV_DODGE] += 1;
-                if (G[G_TURN].v > 0.5f && lock && dash_lead(side, &lead_ang)) st = LEAD;
-            } else if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }   /* guard shot still locked out: walk the detour */
+            } else if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }   /* walk out along the detour */
             else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
+            else if (gpick >= 0 && !shotlock && shot == 1) {
+                if (gpick == 3) fire = 3; else if (gpick == 4) firel = 3; else firec = 3;
+                guard = 4; shotlock = (int)G[G_SHOTLOCK].v; covtry++;
+            }
         } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && !bx_jump && bok(MV_JUMP) && lock && !odown && !los && los_air && act == 16 &&   /* not from a stand (above) */
                    ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
             br = 6;

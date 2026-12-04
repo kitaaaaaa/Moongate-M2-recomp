@@ -961,6 +961,14 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   jt1/jna/jnb: planned locked dashes that lost the lock 53 of 95 -> 36 of 76, but those lost within 10 frames (when the
   dash shot fires) 8 -> 25. At close range a dash past the opponent swings obj+0x84 by 18000-29000, beyond the whole
   lock window, so no lead keeps it; leads waited 17-24 frames on average, 80 of 134 reached the dash.
+- Out of cover (user, 2026-12-04: if your shots are blocked by an obstacle, move out of cover while firing). Runs dl*
+  (3 pairings): 14304 locked frames with no line of sight, 7037 of them in a guard attack (action 14) from a stand
+  behind the cover. Now, behind cover with a detour side: walk the detour, and fire the guard attack only from that
+  walk (it keeps sliding out, runs gsR / gsL); with no detour side, the guard attack and dash as before. When the line
+  of sight returns from a detour, the strafe continues in the detour's direction (before, it could turn back in: 26 of
+  116 regained sights were lost again within 30 frames). Runs cv* (the same pairings): locked frames with no line of
+  sight 14304 -> 9009 (guard attacks among them 7037 -> 3028), sight lost again within 30 frames 26/116 -> 12/104,
+  damage dealt 16937 -> 16979.
 - Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, jump only
   as a last resort). Locked, no line of sight, action 0/16: the ready guard attack with the highest guard weight
   (levers inward + shot, action 14), else a side dash toward detour_side, else walk the detour while the shot lock

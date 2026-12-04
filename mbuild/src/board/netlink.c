@@ -25,7 +25,9 @@
 #include <string.h>
 #include "netlink.h"
 
-enum { M_HELLO = 1, M_READY, M_RESET, M_BLOCK, M_UP, M_DATA, M_DOWN, M_COLOUR };   /* M_COLOUR: src/board/vrcol.c (side, 8 choices), passed on to every other cabinet */
+enum { M_HELLO = 1, M_READY, M_RESET, M_BLOCK, M_UP, M_DATA, M_DOWN, M_COLOUR, M_ORDER };   /* M_COLOUR: src/board/vrcol.c (side, 8 choices), passed on to every other cabinet */
+/* M_ORDER (PORT CHANGE, hub -> relays only): u32 start exchange of the game on relay slot 0, then slot 1 (NL_START_*
+ * in netlink.h). Clients that do not know it ignore it (the client loop skips unknown types). */
 #define NL_VERSION 1
 
 static int send_all(SOCKET s, const void *p, int n)
@@ -80,6 +82,20 @@ static int hub_formed, hub_n, hub_ring[HUB_PLAYERS], hub_order;
 static uint32_t hub_gen;
 static uint32_t hub_tag[HUB_WIN], hub_have[HUB_WIN];
 static uint8_t hub_blk[HUB_WIN][HUB_PLAYERS][NL_BLOCK];
+/* PORT CHANGE (relay follows the first-started game, user's choice 2026-12-04): per ring node, the exchange at which
+ * its current game started. A board's status is the u16 at +4 of its block (the relay reads slot status at
+ * 0x5024E4 + slot*0x700, slots at 0x5024E0; vonr attract scan 0x22A0C). Measured (work/scratch/relayjoin rjA, rfA-rfD
+ * _sum.txt): boot shows 0x00 before the first 0x10 (attract); a game start is 0x10 -> 0x00 -> 0x23; game over is
+ * 0x13 -> 0x10. So: 0x10 = no game; the first other status after a 0x10 = the game's start. Checked in relayjoin
+ * rjC-rjF (hub log of a test build): the +4 words follow the boards' own status 0x5032F4 (0x10, 0x23, 0x00, 0x13). */
+static uint32_t hub_start[HUB_PLAYERS];
+static uint8_t hub_seen10[HUB_PLAYERS];
+
+static void hub_order_msg(uint8_t p[8])   /* slot 0 = ring n-1 (last slave), slot 1 = ring n-2 (the master when n = 2) */
+{
+    put32(p, hub_start[hub_n - 1]);
+    put32(p + 4, hub_start[(hub_n - 2 + hub_n) % hub_n]);
+}
 
 static void hub_up(int c, int id, int count, int relup)
 {
@@ -87,6 +103,7 @@ static void hub_up(int c, int id, int count, int relup)
     put32(p + 4, hub_gen);
     hub[c].up = 1;
     send_msg(hub[c].s, &hub[c].lk, M_UP, p, 8, NULL, 0);
+    if (hub[c].mode == 0) { uint8_t o[8]; hub_order_msg(o); send_msg(hub[c].s, &hub[c].lk, M_ORDER, o, 8, NULL, 0); }   /* PORT CHANGE */
     fprintf(stderr, "link hub: %s up as %s, id %d of %d\n", hub[c].name, hub[c].mode == 0 ? "relay" : hub[c].mode == 1 ? "master" : "slave", id, count);
 }
 
@@ -112,6 +129,7 @@ static void hub_try_form(void)   /* hub_cs held */
         if (!ns) return;
         hub_formed = 1; hub_gen++; hub_n = ns + 1;
         memset(hub_have, 0, sizeof hub_have);
+        for (int r = 0; r < HUB_PLAYERS; r++) { hub_start[r] = NL_START_UNKNOWN; hub_seen10[r] = 0; }   /* PORT CHANGE */
         hub_ring[0] = master; hub[master].ring = 0;
         for (int j = 0; j < ns; j++) { hub_ring[j + 1] = sl[j]; hub[sl[j]].ring = j + 1; }
         fprintf(stderr, "link hub: network formed, %d nodes (generation %u)\n", hub_n, hub_gen);
@@ -149,6 +167,13 @@ static void hub_block(int c, uint32_t gen, uint32_t e, const uint8_t *b)   /* hu
     hub_have[w] |= 1u << hub[c].ring;
     if (hub_have[w] != (1u << n) - 1) return;
     uint8_t p[4]; put32(p, e);
+    int order_changed = 0;   /* PORT CHANGE: game start per ring node (see hub_start) */
+    for (int r = 0; r < n; r++) {
+        int st = hub_blk[w][r][4] | hub_blk[w][r][5] << 8;
+        if (st == 0x10) { if (hub_start[r] != NL_START_NONE) order_changed = 1; hub_start[r] = NL_START_NONE; hub_seen10[r] = 1; }
+        else if (hub_seen10[r] && hub_start[r] == NL_START_NONE) { hub_start[r] = e; order_changed = 1; }
+    }
+    uint8_t o[8]; hub_order_msg(o);
     for (int i = 0; i < n; i++) {   /* player i: upstream neighbour's block, then the one before it */
         int u = (i + n - 1) % n, uu = (i + n - 2) % n, d = hub_ring[i];
         EnterCriticalSection(&hub[d].lk);
@@ -158,6 +183,7 @@ static void hub_block(int c, uint32_t gen, uint32_t e, const uint8_t *b)   /* hu
     }
     for (int d = 0; d < HUB_MAX; d++) {   /* relays: the view between the last slave and the master */
         if (!hub[d].used || !hub[d].up || hub[d].mode != 0) continue;
+        if (order_changed) send_msg(hub[d].s, &hub[d].lk, M_ORDER, o, 8, NULL, 0);   /* PORT CHANGE: before this exchange's data */
         EnterCriticalSection(&hub[d].lk);
         uint8_t h[5] = { M_DATA, (4 + NL_DATA) & 0xff, (4 + NL_DATA) >> 8, 0, 0 };
         if (!send_all(hub[d].s, h, 5) && !send_all(hub[d].s, p, 4) && !send_all(hub[d].s, hub_blk[w][n - 1], NL_BLOCK)) send_all(hub[d].s, hub_blk[w][(n - 2 + n) % n], NL_BLOCK);
@@ -262,6 +288,7 @@ static uint32_t cq_e[CQ];
 static uint8_t cq_d[CQ][NL_DATA];
 static int cq_head, cq_tail;
 static uint8_t cl_colour[2][8]; static int cl_colour_have[2], cl_started;
+static uint32_t cl_order[2]; static int cl_order_have;   /* PORT CHANGE: M_ORDER from the hub (relays) */
 static char cl_host[256];
 static int cl_port;
 
@@ -302,11 +329,28 @@ static DWORD WINAPI client_thread(LPVOID arg)
                 cl_ev.up = 1; cl_ev.down = 0; cl_ev.id = buf[0]; cl_ev.count = buf[1]; cl_ev.relup = buf[2]; cl_ev.gen = get32(buf + 4);
                 cq_head = cq_tail = 0;
             } else if (type == M_DOWN) {
-                cl_ev.down = 1; cl_ev.up = 0; cq_head = cq_tail = 0;
+                cl_ev.down = 1; cl_ev.up = 0; cq_head = cq_tail = 0; cl_order_have = 0;
+            } else if (type == M_ORDER && n == 8) {
+                cl_order[0] = get32(buf); cl_order[1] = get32(buf + 4); cl_order_have = 1;
             } else if (type == M_COLOUR && n == 9) {
                 memcpy(cl_colour[buf[0] & 1], buf + 1, 8); cl_colour_have[buf[0] & 1] = 1;
             } else if (type == M_DATA && n == 4 + NL_DATA) {
-                if (cq_head - cq_tail >= CQ) cq_tail++;   /* full (a relay running slower than the players): drop the oldest */
+                if (cq_head - cq_tail >= CQ) {   /* full (a relay running slower than the players) */
+                    /* PORT CHANGE: drop the oldest block whose two slot statuses (u16 at +4 of each 0x700 block,
+                     * the relay's 0x5024E4 / 0x502BE4) equal the next block's, so every status change reaches the
+                     * relay. Measured: dropping the oldest outright lost the board's one-frame 0x41 (round lost)
+                     * and left the relay in fight state 10 (relayfollow rfD relay f8258-f11199, relayjoin rjB
+                     * f3972). Only if there is no such block is the oldest dropped. */
+                    int k = cq_tail;
+                    for (; k < cq_head - 1; k++) {
+                        const uint8_t *a = cq_d[k % CQ], *b = cq_d[(k + 1) % CQ];
+                        if (!memcmp(a + 4, b + 4, 2) && !memcmp(a + NL_BLOCK + 4, b + NL_BLOCK + 4, 2)) break;
+                    }
+                    if (k < cq_head - 1) {
+                        for (int j = k; j > cq_tail; j--) { cq_e[j % CQ] = cq_e[(j - 1) % CQ]; memcpy(cq_d[j % CQ], cq_d[(j - 1) % CQ], NL_DATA); }
+                    }
+                    cq_tail++;
+                }
                 cq_e[cq_head % CQ] = get32(buf);
                 memcpy(cq_d[cq_head % CQ], buf + 4, NL_DATA);
                 cq_head++;
@@ -315,7 +359,7 @@ static DWORD WINAPI client_thread(LPVOID arg)
             LeaveCriticalSection(&cl_cs);
         }
         EnterCriticalSection(&cl_cs);
-        cl_conn = 0; cl_s = INVALID_SOCKET; cl_ev.down = 1; cl_ev.up = 0; cq_head = cq_tail = 0;
+        cl_conn = 0; cl_s = INVALID_SOCKET; cl_ev.down = 1; cl_ev.up = 0; cq_head = cq_tail = 0; cl_order_have = 0;
         WakeAllConditionVariable(&cl_cv);
         LeaveCriticalSection(&cl_cs);
         closesocket(s);
@@ -365,6 +409,16 @@ int nl_colour_get(int side, uint8_t out[8])
     EnterCriticalSection(&cl_cs);
     int h = cl_colour_have[side & 1];
     if (h) memcpy(out, cl_colour[side & 1], 8);
+    LeaveCriticalSection(&cl_cs);
+    return h;
+}
+
+int nl_relay_order(uint32_t out[2])   /* PORT CHANGE: see netlink.h */
+{
+    if (!cl_started) return 0;
+    EnterCriticalSection(&cl_cs);
+    int h = cl_order_have;
+    if (h) { out[0] = cl_order[0]; out[1] = cl_order[1]; }
     LeaveCriticalSection(&cl_cs);
     return h;
 }

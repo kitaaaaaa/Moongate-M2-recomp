@@ -24,5 +24,11 @@ int  nl_take(uint32_t e, uint8_t *out, int ms);
 /* VR colour choices (src/board/vrcol.c): send this cabinet's (side, 8 choices); get the last received for a side */
 void nl_colour_send(int side, const uint8_t choices[8]);
 int  nl_colour_get(int side, uint8_t out[8]);
+/* PORT CHANGE (relay follows the first-started game): the exchange at which the game on each relay slot started
+ * (slot 0 = last slave, slot 1 = master, as in the relay's data). NL_START_NONE: that board is in attract (status
+ * 0x10); NL_START_UNKNOWN: no 0x10 seen yet in this network generation. 1 if the hub has sent it. */
+#define NL_START_NONE    0xffffffffu
+#define NL_START_UNKNOWN 0xfffffffeu
+int  nl_relay_order(uint32_t out[2]);
 
 #endif

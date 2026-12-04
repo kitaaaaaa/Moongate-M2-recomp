@@ -358,6 +358,32 @@ static void link_apply(const uint8_t *d)   /* received data at 0x2000 + [0x14] *
     comm_zfg ^= 1;
 }
 
+#ifdef VONR
+/* PORT CHANGE (user 2026-12-04: "the relay should connect to whatever board is hosting a game, master or slave,
+ * single player or not"; when both boards are in separate 1P games, the one that started first). Called by the
+ * patched attract scan of the Relay program (tools/i960recomp.py VONR_PATCHES, 0x22A14 in F_00022910) for each slot
+ * (scanned from [0x530700]-1 down, only when [0x5032E0] == 2) with the slot's status (0x5024E4 + slot*0x700).
+ * Returns -1: run the original test (0x22A14-0x22A30: take the slot on 0x20, 0x22 or 0x23); 1: take the slot
+ * (FG = slot at 0x22A3C, then mode 2); 0: skip it.
+ * - 0x32 is also taken. A board shows 0x32 at each new stage's robot set-up for about 140 frames (relayjoin rjA slave
+ *   _sum.txt), and the relay's own state 12 starts state 7 on 0x32 (0xF48E0, 0xF4BC8). A relay that takes a slot at
+ *   0x32 syncs in state 6 on the board's 0x30 and follows the fight (relayjoin rjB, poked entry). 0x30/0x31 are not
+ *   taken: entering mid-fight missed the round result and left the relay in state 10 for a whole stage (rjA).
+ * - A slot whose game started after the other slot's game (hub M_ORDER, netlink.c hub_start) is skipped; if either
+ *   start is not known, the original order stands. */
+int vonr_relay_take(int slot, int status)
+{
+    int orig = status == 0x20 || status == 0x22 || status == 0x23;
+    if (!orig && status != 0x32) return -1;
+    uint32_t st[2];
+    if ((slot == 0 || slot == 1) && nl_relay_order(st)) {
+        uint32_t me = st[slot], other = st[slot ^ 1];
+        if (me < NL_START_UNKNOWN && other < NL_START_UNKNOWN && (int32_t)(other - me) < 0) return 0;
+    }
+    return orig ? -1 : 1;
+}
+#endif
+
 static void comm_tick(void)   /* at vblank */
 {
     if (!comm_cn) return;

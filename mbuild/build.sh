@@ -54,7 +54,7 @@ def pair(e, o):   # ROM_LOAD32_WORD
     return bytes(out)
 open('work/vonr/prog.bin', 'wb').write(pair('epr-18671.15', 'epr-18672.16') + pair('epr-18666.13', 'epr-18667.14'))
 EOF2
-  python tools/i960recomp.py work/vonr/prog.bin work/vonr/gen/i960 work/vonr/i960_known_entries.txt
+  python tools/i960recomp.py work/vonr/prog.bin work/vonr/gen/i960 work/vonr/i960_known_entries.txt --vonr   # --vonr: the Relay patches (VONR_PATCHES)
   for f in work/vonr/gen/i960/*.c; do
     INCLUDE= "$CC" -c -O1 -std=c11 -D_CRT_SECURE_NO_WARNINGS -Wno-unused-label -Wno-unused-variable -Isrc/cpu -o "work/vonr/obj/$(basename "$f" .c).o" "$f" &
   done

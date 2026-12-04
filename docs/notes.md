@@ -1213,6 +1213,26 @@ prog.bin; copro and sound objects reused from mbuild. Runs (work/vonr/runs):
   0xF1D90), draws with a new spectator camera 0xC6FE0 (aims at the robots' midpoint, distance from their spacing,
   8 timed orbit phases) and the only new text "LIVE" (0xC04C0, drawn by 0xC04D0 while bit 5 of 0x5032F4 is set).
 
+- Relay follows any board in a game (user, 2026-12-04: "the relay should connect to whatever board is hosting a game,
+  master or slave, single player or not"; both in separate 1P games: the one that started first). Measured first
+  (workflow wf_d1dbe86e-23b, runs rfA-rfD, work/scratch/relayfollow): master 1P, slave 1P, versus, continue and
+  "first started" already worked; the relay failed to pick up a game already running (after the followed game ended,
+  or when joining mid-game), because the attract scan 0x22A0C-0x22A30 takes a slot only on status 0x20 / 0x22 / 0x23,
+  and it sometimes missed a board's one-frame 0x41 when it fell behind (the client queue dropped the oldest block),
+  staying in fight state 10. PORT CHANGES (workflow wf_b3eb9bb7-df8, runs rjA-rjF, work/scratch/relayjoin; review OK):
+  - vonr attract scan: i960recomp.py --vonr (build.sh vonr line only) calls vonr_relay_take(slot, status) (model2.c,
+    VONR) before 0x22A14: also takes 0x32 (a board's robot set-up at each new stage, ~140 frames; state 12's watch
+    path already starts state 7 on it, 0xF48E0 / 0xF4BC8). 0x30 / 0x31 not taken: run rjA (entry mid-fight) missed
+    the round result and stayed in state 10 for a stage. The relay syncs on the board's 0x30 and reaches fight state
+    10 about 100-260 frames into the fight.
+  - Which game started first: the hub keeps a start per ring node (exchange of the first non-0x10 status after a
+    0x10; NONE on 0x10; unknown until seen) and sends relays M_ORDER (type 9); the scan skips a slot whose game
+    started after the other's (unknown: original order). rjE: both mid-game at join, slave 0x32 skipped, master taken.
+  - Relay queue when full: drops the oldest block whose two slot statuses equal the next block's (else the oldest).
+    seqcheck: every status change, every 0x41, reached the relay in rjC-rjF although blocks were dropped.
+  Not measured: the followed board starting a new game at once while the earlier one is mid-game; the network forming
+  mid-game (order unknown); joining a versus under way; more than one slave.
+
 ## Network link (port change, user's choice 2026-12-03)
 
 The user: "skip emulating the real network hardware entirely and do a modern implementation where master/relay/slave

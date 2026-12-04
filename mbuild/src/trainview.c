@@ -36,8 +36,8 @@ static uint16_t pal[0x2000], xlat[0x6000];
 static uint8_t tiles[0x10000];
 static uint32_t *tex0, *tex1;
 static uint8_t luma_ram[0x8000];
-static M2Poly polys[512];
-static M2Frame frame = { polys, 0, 512, 0, 0, 0, 0 };
+static M2Poly polys[2048];
+static M2Frame frame = { polys, 0, 2048, 0, 0, 0, 0 };
 
 static uint8_t *load(const char *prefix, const char *n, size_t want)
 {
@@ -162,6 +162,20 @@ static void gauge(float x0, float y0, float x1, float y1, float frac, uint16_t f
     quad(x1, y0, x1 + 1, y1, 0x00C0, 0, 254);
 }
 
+/* a line from (xa, ya) to (xb, yb), t pixels thick: the same flat polygon as the gauge fill, turned along the line */
+static void seg(float xa, float ya, float xb, float yb, float t, uint16_t fill)
+{
+    float dx = xb - xa, dy = yb - ya, l = sqrtf(dx * dx + dy * dy);
+    if (frame.count >= frame.cap || l < 0.01f) return;
+    float nx = -dy / l * t * 0.5f, ny = dx / l * t * 0.5f;
+    M2Poly *p = &polys[frame.count++];
+    memset(p, 0, sizeof *p);
+    float X[4] = { xa - nx, xb - nx, xb + nx, xa + nx }, Y[4] = { ya - ny, yb - ny, yb + ny, ya + ny };
+    for (int k = 0; k < 4; k++) { p->x[k] = X[k]; p->y[k] = 384.0f - Y[k]; p->z[k] = 1.0f; p->lum[k] = -1.0f; }
+    p->n = 4; p->th[0] = 0x00C0; p->th[3] = fill; p->luma = 255;
+    p->viewport[0] = 0; p->viewport[1] = 0; p->viewport[2] = 495; p->viewport[3] = 384;
+}
+
 /* ---- learn data ---- */
 #define MAXG 64
 typedef struct {
@@ -173,6 +187,10 @@ typedef struct {
     float shown[8], shown_best[MAXG], shown_avg[MAXG];   /* animated */
     int flash;                          /* frames left of the new-fight flash */
     long logsize;
+#define NF 28
+    double fp[NF]; int fres[NF], fko[NF], nf;   /* the last NF fights (all generations), oldest first: points, result, KO */
+    long total, wins, total_seen;               /* all fights in log.tsv; wins (result 3) */
+    float reveal, glo, ghi, form[10];           /* animated: line graph drawn up to point reveal, its scale, form strip */
 } Board;
 static Board B[2];
 
@@ -228,7 +246,7 @@ static void read_board(Board *b)
     b->logsize = len;
     double sum[MAXG] = { 0 }; int cnt[MAXG] = { 0 }; double best[MAXG];
     int gens = 0;
-    b->nlast = 0;
+    b->nlast = 0; b->nf = 0; b->total = b->wins = 0;
     for (char *line = strtok(l, "\n"); line; line = strtok(NULL, "\n")) {
         int g = atoi(line);
         char *t = strchr(line, '\t');
@@ -249,9 +267,22 @@ static void read_board(Board *b)
             b->last[0].dealt = atoi(w[7]); b->last[0].taken = atoi(w[8]); b->last[0].ko = atoi(w[9]);
             b->last[0].res = atoi(w[11]); b->last[0].me = atoi(w[12]); b->last[0].opp = atoi(w[13]);
             if (b->nlast < 3) b->nlast++;
+            if (b->nf == NF) { memmove(b->fp, b->fp + 1, (NF - 1) * sizeof b->fp[0]); memmove(b->fres, b->fres + 1, (NF - 1) * sizeof b->fres[0]);
+                               memmove(b->fko, b->fko + 1, (NF - 1) * sizeof b->fko[0]); b->nf--; }
+            b->fp[b->nf] = strtod(w[3], NULL); b->fres[b->nf] = atoi(w[11]); b->fko[b->nf] = atoi(w[9]); b->nf++;
+            b->total++; if (atoi(w[11]) == 3) b->wins++;
         }
     }
     free(l);
+    if (b->total > b->total_seen) {   /* new fights: the line graph draws them in, the form strip shifts and fills them in */
+        long k = b->total - b->total_seen;
+        if (b->total_seen) {
+            b->reveal -= (float)k;
+            for (int i = 0; i < 10; i++) b->form[i] = i + k < 10 ? b->form[i + k] : 0.0f;
+        }
+        b->total_seen = b->total;
+    }
+    if (b->reveal < 0) b->reveal = 0;
     b->gens = gens;
     for (int g = 0; g < gens; g++) { b->best[g] = cnt[g] ? best[g] : 0; b->avg[g] = cnt[g] ? sum[g] / cnt[g] : 0; }
 }
@@ -280,7 +311,7 @@ static void draw_board(Board *b, int idx)
     if (lo > 0) lo = 0;
     if (hi <= lo) hi = lo + 1;
     for (int m = 0; m < 8; m++) {
-        int row = 9 + 3 * m;
+        int row = 9 + 2 * m;
         float target = b->n[m] ? (float)((b->mean[m] - lo) / (hi - lo)) : 0.0f;
         b->shown[m] += (target - b->shown[m]) * 0.06f;
         int cur = m == b->member;
@@ -292,50 +323,105 @@ static void draw_board(Board *b, int idx)
         if (b->n[m]) { snprintf(s, sizeof s, "%d", (int)fabs(b->mean[m])); dist_num(row, c0 + 29 - (int)strlen(s), s, b->mean[m] < 0, b->mean[m] < 0); }
     }
 
-    /* score per generation: best (player colour) and mean (weapon colour), last 10 */
-    text_d(33, c0, 1, "SCORE");
-    float gy0 = 35 * 8.0f, gy1 = 40 * 8.0f + 6;
+    /* form: the last 10 fights, oldest left (KO enemy colour, win player colour, draw weapon colour, lost empty);
+       each new one fills in; then the win share of all fights */
+    text_c(26, c0, "FORM");
+    int nform = b->nf < 10 ? b->nf : 10;
+    for (int i = 0; i < 10; i++) {
+        int j = b->nf - nform + i - (10 - nform), lit = 0; uint16_t col = FILL_PLAYER;
+        if (i >= 10 - nform) {
+            int r = b->fres[j];
+            lit = r == 3 || r == 0;
+            col = r == 3 ? (b->fko[j] ? FILL_ENEMY : FILL_PLAYER) : FILL_WEAPON;
+        }
+        b->form[i] += ((lit ? 1.0f : 0.0f) - b->form[i]) * 0.08f;
+        float fx = x0 + 38 + i * 12.0f;
+        if (i == 9 && b->flash && (tick & 3) >= 2) continue;   /* the newest blinks with the pool's new-fight flash */
+        gauge(fx, 26 * 8.0f + 4, fx + 9, 26 * 8.0f + 12, b->form[i], col);
+    }
+    text_c(26, c0 + 20, "WIN");
+    if (b->total) { snprintf(s, sizeof s, "%d", (int)(b->wins * 100 / b->total)); dist_num(26, c0 + 29 - (int)strlen(s), s, 0, 0); }
+
+    /* fight score: each fight's points (learn.py fight_points) as a line, the last NF fights, newest right; the mean of
+       the last 8 as a second line; the zero line dashed; the newest point marked */
+    float ly0 = 28 * 8.0f + 4, ly1 = 36 * 8.0f;
+    quad(x0, ly0, x0 + 232, ly1, 0x80C0, 0, 255);
+    text_c(28, c0, "FIGHT SCORE");
+    if (b->nf) {
+        double flo = 0, fhi = 1;
+        for (int i = 0; i < b->nf; i++) { if (b->fp[i] < flo) flo = b->fp[i]; if (b->fp[i] > fhi) fhi = b->fp[i]; }
+        if (b->ghi <= b->glo) { b->glo = (float)flo; b->ghi = (float)fhi; }
+        b->glo += ((float)flo - b->glo) * 0.05f; b->ghi += ((float)fhi - b->ghi) * 0.05f;
+        float span = b->ghi - b->glo > 1 ? b->ghi - b->glo : 1, gh = ly1 - ly0 - 8;
+#define LY(v) (ly1 - 4 - (float)(((v) - b->glo) / span) * gh)
+#define LX(i) (x0 + 4 + (float)((i) + NF - b->nf) * (224.0f / (NF - 1)))
+        for (float zx = x0 + 2; zx < x0 + 230; zx += 8) quad(zx, LY(0) - 0.5f, zx + 4, LY(0) + 0.5f, 0x00C0, FILL_WEAPON, 255);
+        float tgt = (float)(b->nf - 1);
+        b->reveal += (tgt - b->reveal) * 0.04f > 0.03f ? (tgt - b->reveal) * 0.04f : 0.03f;
+        if (b->reveal > tgt) b->reveal = tgt;
+        double avg[NF];
+        for (int i = 0; i < b->nf; i++) { double sm = 0; int k = 0; for (int j = i; j >= 0 && j > i - 8; j--) { sm += b->fp[j]; k++; } avg[i] = sm / k; }
+        for (int i = 0; i + 1 < b->nf && i < b->reveal; i++) {
+            float f = b->reveal - i < 1 ? b->reveal - i : 1;
+            float xa = LX(i), xb = LX(i + 1);
+            seg(xa, LY(avg[i]), xa + (xb - xa) * f, LY(avg[i] + (avg[i + 1] - avg[i]) * f), 1.5f, FILL_WEAPON);
+            seg(xa, LY(b->fp[i]), xa + (xb - xa) * f, LY(b->fp[i] + (b->fp[i + 1] - b->fp[i]) * f), 2.0f, FILL_PLAYER);
+        }
+        for (int i = 0; i < b->nf && i <= b->reveal; i++) quad(LX(i) - 1.5f, LY(b->fp[i]) - 1.5f, LX(i) + 1.5f, LY(b->fp[i]) + 1.5f, 0x00C0, FILL_PLAYER, 255);
+        int hd = (int)b->reveal;   /* the head of the line: a marker and a drop line to the floor */
+        float hx = LX(hd), hy = LY(b->fp[hd]);
+        quad(hx - 0.5f, hy, hx + 0.5f, ly1, 0x00C0, FILL_ENEMY, 255);
+        if ((tick & 15) < 10) gauge(hx - 3, hy - 3, hx + 3, hy + 3, 1.0f, FILL_ENEMY);
+#undef LY
+#undef LX
+    }
+
+    /* score per generation: best (player colour) and mean (weapon colour), last 10, a line through the bests */
+    float gy0 = 37 * 8.0f, gy1 = 41 * 8.0f + 6;
     quad(x0, gy0, x0 + 232, gy1, 0x80C0, 0, 255);
+    text_c(37, c0, "GEN");
     double pb = 0, ps = 0; int pn = 0;   /* the generation in progress: best and average of the pool's means so far */
     for (int m = 0; m < 8; m++) if (b->n[m]) { if (!pn || b->mean[m] > pb) pb = b->mean[m]; ps += b->mean[m]; pn++; }
     int slots = pn ? 9 : 10;
     int g0 = b->gens > slots ? b->gens - slots : 0;
     double top = pn && pb > 1 ? pb : 1;
     for (int g = g0; g < b->gens; g++) if (b->best[g] > top) top = b->best[g];
-    float h = gy1 - gy0 - 4;
+    float h = gy1 - gy0 - 4, px = -1, py = 0;
     for (int g = g0; g < b->gens; g++) {
         int i = g - g0;
         float tb = (float)(b->best[g] > 0 ? b->best[g] / top : 0), ta = (float)(b->avg[g] > 0 ? b->avg[g] / top : 0);
         b->shown_best[g] += (tb - b->shown_best[g]) * 0.05f;
         b->shown_avg[g] += (ta - b->shown_avg[g]) * 0.05f;
-        float bx = x0 + 6 + i * 22.6f;
-        quad(bx, gy1 - 2 - h * b->shown_best[g], bx + 9, gy1 - 2, 0x00C0, FILL_PLAYER, 255);
-        quad(bx + 10, gy1 - 2 - h * b->shown_avg[g], bx + 19, gy1 - 2, 0x00C0, FILL_WEAPON, 255);
+        float bx = x0 + 28 + i * 20.0f, ty = gy1 - 2 - h * b->shown_best[g];
+        quad(bx, ty, bx + 8, gy1 - 2, 0x00C0, FILL_PLAYER, 255);
+        quad(bx + 9, gy1 - 2 - h * b->shown_avg[g], bx + 17, gy1 - 2, 0x00C0, FILL_WEAPON, 255);
+        if (px >= 0) seg(px, py, bx + 4, ty, 1.5f, FILL_ENEMY);
+        px = bx + 4; py = ty;
     }
-    if (pn) {   /* drawn in the enemy colour, blinking */
+    if (pn) {   /* drawn in the enemy colour, blinking; the line runs on to it */
         static float sb[2], sa[2];
-        float bx = x0 + 6 + (b->gens - g0) * 22.6f, pa = (float)(ps / pn);
+        float bx = x0 + 28 + (b->gens - g0) * 20.0f, pa = (float)(ps / pn);
         sb[idx] += ((float)(pb > 0 ? pb / top : 0) - sb[idx]) * 0.05f;
         sa[idx] += ((pa > 0 ? pa / (float)top : 0) - sa[idx]) * 0.05f;
+        float ty = gy1 - 2 - h * sb[idx];
+        if (px >= 0) seg(px, py, bx + 4, ty, 1.5f, FILL_ENEMY);
         if ((tick & 31) < 24) {
-            quad(bx, gy1 - 2 - h * sb[idx], bx + 9, gy1 - 2, 0x00C0, FILL_ENEMY, 255);
-            quad(bx + 10, gy1 - 2 - h * sa[idx], bx + 19, gy1 - 2, 0x00C0, FILL_WEAPON, 255);
+            quad(bx, ty, bx + 8, gy1 - 2, 0x00C0, FILL_ENEMY, 255);
+            quad(bx + 9, gy1 - 2 - h * sa[idx], bx + 17, gy1 - 2, 0x00C0, FILL_WEAPON, 255);
         }
     }
 
-    /* last fights */
+    /* last fights, newest first, in font C (one column a letter, so every machine name fits): a result marker in its
+       colour, the result, the opponent, the damage dealt */
     for (int i = 0; i < b->nlast; i++) {
-        int row = 42 + 2 * i;
-        int me = b->last[i].me, op = b->last[i].opp;
-        const char *res = b->last[i].res == 3 ? (b->last[i].ko ? "KO" : "WIN") : b->last[i].res == 4 ? "LOST" : "DRAW";
-        int w = text_d(row, c0, b->last[i].res == 3 ? 2 : 1, res);
+        int row = 42 + 2 * i, r = b->last[i].res, op = b->last[i].opp;
+        gauge(x0 + 1, row * 8.0f + 4, x0 + 6, row * 8.0f + 12, r == 4 ? 0.0f : 1.0f,
+              r == 3 ? (b->last[i].ko ? FILL_ENEMY : FILL_PLAYER) : FILL_WEAPON);
+        text_c(row, c0 + 1, r == 3 ? (b->last[i].ko ? "KO" : "WIN") : r == 4 ? "LOST" : "DRAW");
+        snprintf(s, sizeof s, "VS %s", op >= 0 && op < 10 ? NAMES[op] : "?");
+        text_c(row, c0 + 6, s);
         char num[16];
         snprintf(num, sizeof num, "%d", b->last[i].dealt);
-        int room = 29 - (int)strlen(num) - 1 - ((w > 4 ? w : 4) + 1);   /* columns left for the names */
-        snprintf(s, sizeof s, "%s-%s", me >= 0 && me < 10 ? NAMES[me] : "?", op >= 0 && op < 10 ? NAMES[op] : "?");
-        if (text_d_width(1, s) > room) snprintf(s, sizeof s, "VS %s", op >= 0 && op < 10 ? NAMES[op] : "?");
-        while (s[0] && text_d_width(1, s) > room) s[strlen(s) - 1] = 0;
-        text_d(row, c0 + (w > 4 ? w : 4) + 1, 1, s);
         dist_num(row, c0 + 29 - (int)strlen(num), num, 0, 0);
     }
     if (b->flash) b->flash--;

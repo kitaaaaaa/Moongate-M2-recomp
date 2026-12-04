@@ -658,9 +658,19 @@ void bot_inputs(void)
         int ph = *(int32_t *)(m2.workram + (blk + 0x0C - 0x500000)), cnt = *(int32_t *)(m2.workram + (blk + 0x04 - 0x500000));
         int want = cur_of_id[mach & 7];
         static int press;
+        /* user (2026-12-04): the bots pick a random VR colour during the machine select (src/board/vrcol.c, M2_VRCOL):
+         * on the wanted machine, up presses (left lever, 3 frames on, 5 off) until its colour is the one drawn */
+        extern int vrcol_count(int m), vrcol_choice(int m);
+        static int colwant = -1, colt;
+        int ncol = vrcol_count(mach & 7);
+        if (ph != 0) colwant = -1;
+        else if (colwant < 0 && ncol > 1) { rng = rng * 1103515245u + 12345u; colwant = (int)((rng >> 8) % (uint32_t)ncol); colt = 0;
+            if (getenv("M2_BOTCOL")) colwant = atoi(getenv("M2_BOTCOL")) % ncol; }   /* test: a fixed colour */
+        int colok = ncol <= 1 || colwant < 0 || vrcol_choice(mach & 7) == colwant;
         if (ph == 0 && cool == 0) {
             if (cur < want) m2_inputs.in2 &= (uint8_t)~LV_RIGHT;
             else if (cur > want) m2_inputs.in2 &= (uint8_t)~LV_LEFT;
+            else if (!colok) { if (colt++ % 8 < 3) m2_inputs.in1 &= (uint8_t)~0x20; }
             else if (cnt > 31) press = 3;
         }
         if (press) { press--; m2_inputs.in2 &= (uint8_t)~LV_SHOT; }

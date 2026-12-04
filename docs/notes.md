@@ -1365,3 +1365,32 @@ reproducibility.
   (moves.md). machine_3.md's +0x658 row corrected.
 - 2026-12-03: link-start wait applied to mbuild (repeatable linked runs). Bot added ("Bot" above): v2 clears stages
   1-2. Z-GRADT phase workflow wf_7aaa2c47-dae finished; its results are not yet written up (user: set aside).
+
+## VR colours from the home versions (2026-12-04)
+
+User: the home ports' custom VR colours at the machine select (up / down), the PS2 set then the PC set, duplicates
+removed; the bots pick a random colour. Research workflow wf_a956c277-f0b (arcade, PC, PS2 in parallel, each report
+re-checked by a second agent; scratch work/scratch/vrcol).
+- Arcade: every machine colour is a 64-step RGB ramp in a colour-table row (MAME colorxlat): rows 1/3 colour side 0,
+  5/7 side 1; machine m's ramps are ids m*4+s of the pointer table 0x142E94 (data ROM 0x2FB3D90 + id*0xC0 for ids
+  0-31). Loaders 0xE2C80 (entries 0-63 and 128-191), 0xE2B60 (0-63), 0xE2BF0 (128-191), g0 row, g1 ramp; robot_init
+  0x28160 loads side 0 / side 1 (0x28370-0x2839C); the master's player is side 0, the slave's side 1 (state 8,
+  0x19C30). Up / down at the select did nothing (runs u0-u2).
+- PC (V_ON.EXE): 8 colours per machine 0-7, colour table per machine via 0x6A0038, 8 pairs of ramp pointers; a colour
+  is one pair (rows 1/3 or 5/7 by side); ColorSelect=On in v_on.ini; up / down step it.
+- PS2 (SLPM-62767): 8 choices per machine (and Jaguarandi; Z-GRADT 2), records at 0x31F040 (4 ramp ids: slots 0-3 =
+  rows 1/3/5/7), counts 0x541B08; ramp ids 0-39 the arcade's own table (bank2 = arcade program ROM bytes, datarom =
+  arcade data ROM from 0x2EA0BB8), 40-43 at arcade 0x2FB7A50-0x2FB7D50. Choice 0 = the arcade colours. The PS2 swaps the
+  ramp inside its loader (FUN_0014ac50).
+- Port: tools/vrcolours.py reads the user's PS2 folder (SLPM_627.67, BIN.PAK) and V_ON.EXE and writes the choices
+  (PS2 then PC, a choice equal in all 4 ramps to an earlier one left out: 16 per machine); M2_VRCOL=<file> turns it on
+  (src/board/vrcol.c). After each loader call (hook in i960_call) whose ramp is one of a machine's own, the row is
+  written again from the chosen colour (both halves as the loader wrote them). Side 0/1 choice: this cabinet's own, or
+  the other player's in a versus (netlink M_COLOUR, every 60 frames), else 0 (the CPU). At the select (mode 4, state
+  4, block phase 0) up / down on either lever steps the colour of the machine under the cursor and requests 0x28 +
+  cursor (word 0x577590 when 0xFF) to load it again. Bots: a random colour drawn at the select, up presses until it
+  is set (M2_BOTCOL=n fixes it for tests).
+- Runs vc1 (Temjin, 3 up presses): fight rows 1/3 = Temjin colour 3's ramps, rows 5/7 (CPU) the arcade's. Shots
+  col0-col14 (work/runs/temjin_colours.png). PS2 Temjin colour 3 changes only the white ramp (to dark grey) and keeps
+  the blue and red ones, so it only darkens the parts drawn with that ramp. PC colour 0 is the arcade's side-0 pair on
+  both sides, so for a side-0 player it looks like colour 0.

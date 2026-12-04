@@ -25,7 +25,7 @@
 #include <string.h>
 #include "netlink.h"
 
-enum { M_HELLO = 1, M_READY, M_RESET, M_BLOCK, M_UP, M_DATA, M_DOWN };
+enum { M_HELLO = 1, M_READY, M_RESET, M_BLOCK, M_UP, M_DATA, M_DOWN, M_COLOUR };   /* M_COLOUR: src/board/vrcol.c (side, 8 choices), passed on to every other cabinet */
 #define NL_VERSION 1
 
 static int send_all(SOCKET s, const void *p, int n)
@@ -187,6 +187,9 @@ static DWORD WINAPI hub_client_thread(LPVOID arg)
             hub_try_form();
         } else if (type == M_BLOCK && n == 8 + NL_BLOCK) {
             hub_block(c, get32(buf), get32(buf + 4), buf + 8);
+        } else if (type == M_COLOUR && n == 9) {
+            for (int d = 0; d < HUB_MAX; d++)
+                if (d != c && hub[d].used) send_msg(hub[d].s, &hub[d].lk, M_COLOUR, buf, 9, NULL, 0);
         }
         LeaveCriticalSection(&hub_cs);
     }
@@ -258,6 +261,7 @@ static NlEvents cl_ev;
 static uint32_t cq_e[CQ];
 static uint8_t cq_d[CQ][NL_DATA];
 static int cq_head, cq_tail;
+static uint8_t cl_colour[2][8]; static int cl_colour_have[2], cl_started;
 static char cl_host[256];
 static int cl_port;
 
@@ -299,6 +303,8 @@ static DWORD WINAPI client_thread(LPVOID arg)
                 cq_head = cq_tail = 0;
             } else if (type == M_DOWN) {
                 cl_ev.down = 1; cl_ev.up = 0; cq_head = cq_tail = 0;
+            } else if (type == M_COLOUR && n == 9) {
+                memcpy(cl_colour[buf[0] & 1], buf + 1, 8); cl_colour_have[buf[0] & 1] = 1;
             } else if (type == M_DATA && n == 4 + NL_DATA) {
                 if (cq_head - cq_tail >= CQ) cq_tail++;   /* full (a relay running slower than the players): drop the oldest */
                 cq_e[cq_head % CQ] = get32(buf);
@@ -324,6 +330,7 @@ void nl_client(const char *host, int port)
     InitializeCriticalSection(&cl_cs);
     InitializeCriticalSection(&cl_send);
     InitializeConditionVariable(&cl_cv);
+    cl_started = 1;
     snprintf(cl_host, sizeof cl_host, "%s", host);
     cl_port = port;
     CloseHandle(CreateThread(NULL, 0, client_thread, NULL, 0, NULL));
@@ -344,6 +351,22 @@ void nl_block(uint32_t gen, uint32_t e, const uint8_t *block)
 {
     uint8_t h[8]; put32(h, gen); put32(h + 4, e);
     cl_msg(M_BLOCK, h, 8, block, NL_BLOCK);
+}
+
+void nl_colour_send(int side, const uint8_t choices[8])
+{
+    if (!cl_started) return;
+    uint8_t b[9]; b[0] = (uint8_t)side; memcpy(b + 1, choices, 8);
+    cl_msg(M_COLOUR, b, 9, NULL, 0);
+}
+int nl_colour_get(int side, uint8_t out[8])
+{
+    if (!cl_started) return 0;
+    EnterCriticalSection(&cl_cs);
+    int h = cl_colour_have[side & 1];
+    if (h) memcpy(out, cl_colour[side & 1], 8);
+    LeaveCriticalSection(&cl_cs);
+    return h;
 }
 
 void nl_poll(NlEvents *ev)

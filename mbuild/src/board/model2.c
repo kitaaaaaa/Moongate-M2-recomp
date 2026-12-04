@@ -229,6 +229,7 @@ void m2_scheduler(I960 *c)
         if (link_node >= 0) comm_tick();   /* MAME: m_m2comm->check_vint_irq() after the vblank interrupt */
 #ifndef VONR   /* vonu RAM addresses; not checked for the Relay program */
         launch_colours();
+        { extern void vrcol_frame(void); vrcol_frame(); }   /* VR colours (src/board/vrcol.c) */
 #endif
         billboard_run(FRAME_CYCLES / CPU_HZ);
         if (m2.on_frame) m2.on_frame();
@@ -637,6 +638,7 @@ void m2_init(const char *romdir, const char *eeprom_path)
 {
     m2io_init(eeprom_path);
     load_roms(romdir);
+    { extern void vrcol_init(void); vrcol_init(); }   /* M2_VRCOL: VR colours (src/board/vrcol.c) */
     m2.copro = calloc(1, sizeof *m2.copro);
     m2.ram200 = calloc(1, 0x40000);
     m2.workram = calloc(1, 0x100000);

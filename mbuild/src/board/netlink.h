@@ -21,5 +21,8 @@ void nl_poll(NlEvents *ev);                     /* events since the last poll (c
 int  nl_wait_up(int ms);                        /* wait until an UP (or DOWN) event is pending */
 /* Take received data number e (NL_ANY: the oldest queued); wait up to ms. 1 taken, 0 none, -1 link lost. */
 int  nl_take(uint32_t e, uint8_t *out, int ms);
+/* VR colour choices (src/board/vrcol.c): send this cabinet's (side, 8 choices); get the last received for a side */
+void nl_colour_send(int side, const uint8_t choices[8]);
+int  nl_colour_get(int side, uint8_t out[8]);
 
 #endif

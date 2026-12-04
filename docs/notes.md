@@ -927,6 +927,23 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
     walk off the shot's path when dashes are bored. Jump turns are unchanged (cancelled after 13-22 frames; user:
     a critical strategy). Run js1 (same set-up): standing jump dodges / shots 5 / 2 → 0 / 0, standing jump turns
     11 / 6; airborne 26.7% / 18.5% → 20.1% / 24.8% (bot 1 jump-dodged from walks 7 times); single run.
+- Enemy blasts (user, 2026-12-03: the AI ignores bomb weapons, Raiden's L and the Temjin / Apharmd shells; ignore
+  your own blasts, avoid the opponent's). bot.c blast_update / blast_eval, gene blast (default on). The game's
+  end-state hit test is described above blast_r (weapons.md 0xBF114-0xBF200): radius by age table (flag bit 14) or
+  kind +0x28, plus the target volume +0xC (Temjin 2.1, Raiden 3.9, Apharmd 2.1), tested from the target point
+  obj+0x14 / +0x18 / +0x1C (body centre, about 12.3 above the feet), height test halved in action 14.
+  - Measured kinds (runs bl0 / bl3 / bl6, L only): Temjin L kind 1 and Apharmd L 0x8B spawn flags 0x4008, turn
+    0xC010 at the floor; Raiden L kind 61 spawns 0x8, turns 0x8010 at the floor 34 frames after the press, lasts 63
+    frames, R 30. Temjin kind 6 is a bit-14 shell (0xC420). Raiden 67-71 and Apharmd 145-147 are homing shots
+    (0x2000) that turn 0xA000 on reaching the robot and hit the next frame: in effect direct hits. Bit 12's shape is
+    **not decoded** (skipped).
+  - The bot follows in-flight shells forward to their floor, moving bursts forward with their velocity, and treats a
+    blast reaching it within lookahead as a threat (dodge side away from the centre). Long moves are not started
+    when a blast reaches the robot within their length: guard attack 78 frames, jump 143, forward / close-in dash 70.
+  - Runs (12000 frames, both bots blast 0 = bx, both on = by; M2_WW on 0x503A00, 0x503AB0, 0x503B18): hp lost in
+    bursts (bot 0 / bot 1) 0 vs 3: 2833 / 904 → 506 / 1078; 6 vs 3: 3723 / 1439 → 2850 / 729; 0 vs 6: 1033 / 1088 →
+    1961 / 465. Total 11020 → 7589. Single runs; both bots change together, so wins are a zero-sum mix. Not
+    checked: the dash path through a blast (only the robot's spot is tested).
 
 ## Playing the game (window build, added 2026-12-02)
 

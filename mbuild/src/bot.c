@@ -234,10 +234,11 @@ static struct { const char *n; float v; } G[] = {
      * frames 300+ apart, where the bot only walked in): fd_far > 0.5 forward-dashes when locked, in sight and farther
      * than far_dist, sharing the forward-dash attack's cooldown and boredom rating, and fires from the dash like it. */
     { "fd_far", 1 },
+    { "blast", 1 },   /* > 0.5: avoid enemy blasts (blast_eval) */
 };
 enum { G_HITR, G_LOOK, G_JUMPAD, G_JCAD, G_JCT, G_STRAFE, G_DSAFE, G_DT, G_SHOTLOCK, G_DASHSHOT, G_DASHLOCK, G_BLOCK,
        G_TURN, G_K, G_D, G_DODGE, G_DOWND, G_FAR, G_GDIST, G_LOSH, G_CQ, G_CQHOLD, G_FDASH, G_FDMIN, G_FDMAX, G_FDCD, G_WR, G_WL, G_WC, G_WGR, G_WGL, G_WGC,
-       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_N };
+       G_JSHOT, G_JDODGE, G_JCD, G_BOMB, G_CAIR, G_QUEUE, G_BOREHL, G_BOREMAX, G_CSTEER, G_CTOL, G_CSTEERT, G_CLEAD, G_COVER, G_COVN, G_FDFAR, G_BLAST, G_N };
 #define HIT_R (G[G_HITR].v)
 static float G_get(int o) { return G[G_WR + o].v; }
 static int bok(int m) { return bore[m] < G[G_BOREMAX].v; }   /* not bored of move m */
@@ -284,6 +285,93 @@ static float threat(int *side, int *kind)
             float dx = -mx, dz = -mz;                   /* move away from the miss point ... */
             if (dx * dx + dz * dz < 1.0f) { dx = -vz; dz = vx; }   /* ... or across the shot's path */
             *side = (dx * rx + dz * rz) >= 0 ? 1 : -1;
+        }
+    }
+    return best;
+}
+
+/* Enemy blasts (user: the bot ignored bomb weapons, Raiden's L and the Temjin / Apharmd bomb shells; ignore your own
+ * blasts, avoid the opponent's). The game's end-state hit test (weapons.md, 0xBF17C-0xBF1FC): a slot with flag bit 15
+ * hits a robot within radius R of it, R = 0x2BE7490[age] (data ROM) if flag bit 14, else kind +0x28 (motion table
+ * 0x562CB0 + kind x 0x30); plus the target volume +0xC (0x565E30 + machine id x 16), and only when target y + volume +4
+ * (x 0.5 in action 14) >= the projectile's y. Bit 12 uses a shape not decoded: skipped. Skipped like the game: free
+ * slots, flags & 0xF00, age bit 15. Measured (runs bl0 / bl3 / bl6, L only): Temjin kind 1 and Apharmd 0x8B spawn with
+ * flags 0x4008 and turn 0xC010 at the floor; Raiden kind 61 spawns 0x8 and turns 0x8010 (R = 30) at the floor, 34
+ * frames after the press, for 63 frames. In flight, a slot that will burst like that (bit 14, or kind +0x28 > 0) is
+ * followed forward from its last two frames (constant vx / vz, vy changing as it did) to its floor height +0x1C;
+ * bursting there within reach (bit 14: the table's largest value over the ages to come) counts too. Returns the
+ * earliest such time in frames (0 = inside now), or -1; *side = +1 to move to the robot's right, -1 to its left. */
+static float blast_r(int fl, int kind, int age)
+{
+    float r = 0;
+    if (fl & 0x4000) { if (age >= 0 && age <= 179) memcpy(&r, m2.data + 0xBE7490 + 4 * age, 4); }
+    else if (kind > 0 && kind < 205) memcpy(&r, m2.workram + 0x62CB0 + 0x30 * kind + 0x28, 4);
+    return r;
+}
+/* per-slot state of the opponent's projectiles, updated once a frame (blast_update), tested by blast_eval */
+static float bsx[32], bsy[32], bsz[32], bvx[32], bvy[32], bvz[32], bdvy[32];
+static uint8_t bsk[32], bknown[32], bhad[32];
+static void blast_update(void)
+{
+    for (int i = 0; i < 32; i++) {
+        uint32_t s = O + 0x200 + 0x20 * i;
+        uint8_t k = rb(s);
+        float x = rf(s + 0x10), y = rf(s + 0x14), z = rf(s + 0x18);
+        int known = k && bsk[i] == k;
+        float vy = y - bsy[i];
+        bhad[i] = known && bvy[i] != 0.0f;
+        bdvy[i] = bhad[i] ? vy - bvy[i] : 0.0f;
+        bvx[i] = known ? x - bsx[i] : 0.0f; bvz[i] = known ? z - bsz[i] : 0.0f; bvy[i] = known ? vy : 0.0f;
+        bsx[i] = x; bsy[i] = y; bsz[i] = z; bsk[i] = k; bknown[i] = (uint8_t)known;
+    }
+}
+/* earliest frame (0 = now) within horizon at which an enemy burst reaches the robot, or -1 */
+static float blast_eval(int *side, int horizon)
+{
+    /* the game tests the target point obj+0x14 / +0x18 / +0x1C (0xBEF78, 0xBF130), the body centre (run bl3 RAM: x / z
+     * within 2 of obj+0x8 / +0x10, y 12.3 above obj+0xC), not the feet */
+    float px = rf(P + 0x14), py = rf(P + 0x18), pz = rf(P + 0x1C), best = -1;
+    int id = rb(P + 0x64);
+    float vol[4] = { 0, 0, 0, 0 };
+    if (id >= 0 && id < 10) memcpy(vol, m2.workram + 0x65E30 + 16 * id, 16);
+    float top = py + vol[1] * (rs(P + 0x172) == 14 ? 0.5f : 1.0f);
+    float yaw = rs(P + 0x184) * (6.2831853f / 65536.0f), rx = cosf(yaw), rz = sinf(yaw);
+    for (int i = 0; i < 32; i++) {
+        uint32_t s = O + 0x200 + 0x20 * i;
+        uint8_t k = rb(s);
+        int fl = (uint16_t)rs(s + 2), age = (uint16_t)rs(s + 4);
+        if (!k || (fl & 0x0F00) || (age & 0x8000) || (fl & 0x1000)) continue;
+        float x = bsx[i], y = bsy[i], z = bsz[i], vx = bvx[i], vy = bvy[i], vz = bvz[i];
+        float cx = x, cy = y, cz = z, hit = -1, n0 = 0;
+        if (!(fl & 0x8000)) {   /* in flight: where and when does it reach its floor height and burst? */
+            if (!(fl & 0x4000) && blast_r(fl, k, age) <= 0) continue;
+            if (!bknown[i]) continue;
+            float fy = rf(s + 0x1C), cvy = vy, dvy = bdvy[i];
+            for (int n = 1; n <= horizon && n0 == 0; n++) {
+                cx += vx; cz += vz; cvy += dvy; cy += cvy;
+                if (cy <= fy) { n0 = (float)n; cy = fy; }
+            }
+            if (n0 == 0) continue;
+            vx = vy = vz = 0;   /* bursts of the landed kinds measured stay put (runs bl0 / bl6, kinds 1 / 0x8B) */
+            age = (fl & 0x4000) ? 179 : age;
+        }
+        /* bursting (or from the landing on): follow it, radius by age (bit 14 counts down to the removal at 48).
+         * Runs bh03 / bh63: bursts that hit had flags 0xA000 (bit 13 homing, radius kind +0x28; Raiden kinds 67-71 r 15,
+         * Apharmd 145-147 r 10) and moved into the robot, so a still test never saw them. */
+        for (int n = (int)n0; n <= horizon && hit < 0; n++) {
+            int a = (fl & 0x4000) || !(fl & 0x8000) ? age - (n - (int)n0) : age;
+            if ((fl & 0x4000) && a < 48) break;
+            float ra = blast_r(fl, k, a);
+            float ex = px - cx, ey = py - cy, ez = pz - cz;
+            if (top >= cy && sqrtf(ex * ex + ey * ey + ez * ez) <= ra + vol[3]) {
+                hit = (float)n;
+                if (best < 0 || hit < best) {
+                    best = hit;
+                    if (ex * ex + ez * ez < 1.0f) { ex = rx; ez = rz; }   /* at the centre: either way out */
+                    *side = (ex * rx + ez * rz) >= 0 ? 1 : -1;
+                }
+            }
+            cx += vx; cy += vy; cz += vz;
         }
     }
     return best;
@@ -482,6 +570,15 @@ void bot_inputs(void)
     int ad = diff < 0 ? -diff : diff;
     int dside = 0, tk = 0;
     float tc = threat(&dside, &tk);
+    int bside = 0;
+    int blast_on = !v2 && G[G_BLAST].v > 0.5f;
+    if (blast_on) blast_update();
+    float btc = !blast_on ? -1 : blast_eval(&bside, (int)LOOKAHEAD);   /* enemy blasts (own blasts never hurt: ignored) */
+    /* no long move into a blast to come: horizon = the move's measured length (guard attack 60-78 frames, moves.md;
+     * a jump 143, run jst; a forward dash about 70, runs cf1 / js1) */
+    int bx_guard = 0, bx_jump = 0, bx_dash = 0;
+    if (blast_on) { int sd; bx_guard = blast_eval(&sd, 78) >= 0; bx_jump = blast_eval(&sd, 143) >= 0; bx_dash = blast_eval(&sd, 70) >= 0; }
+    if (btc >= 0 && (tc < 0 || btc < tc)) { tc = btc; dside = bside; tk = 0; }
     int lock = rb(P + 0xA0), cready = rb(P + 0x1DF) & 1;    /* lock-on flag; C ready bit 0 (aim_block.md, weapons.md) */
     int16_t want = rs(P + 0x84);
     /* Gunblade's attract-demo spring (k 0.04, d 0.9 with a target) on the aim yaw: v = d (v + k (T - aim)) */
@@ -536,7 +633,7 @@ void bot_inputs(void)
     if (!v2 && G[G_COVER].v > 0.5f && lock && !odown && !los && (act == 0 || act == 16) && covtry < G[G_COVN].v) {
         int grdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready };
         float gb = 0.1f;
-        for (int o = 3; o < 6; o++) if (grdy[o - 3] && wweight(o, mid) > gb) { gb = wweight(o, mid); gpick = o; }
+        for (int o = 3; o < 6; o++) if (!bx_guard && grdy[o - 3] && wweight(o, mid) > gb) { gb = wweight(o, mid); gpick = o; }
         if (!detour) detour = detour_side(G[G_LOSH].v);
         cover_try = gpick >= 0 || (detour && bok(MV_DODGE));
     }
@@ -580,17 +677,17 @@ void bot_inputs(void)
              * stand moved 0 in its 143 frames, from a sideways walk about 15 then hung, from a dash 34-42 then hung; a
              * side dash alone covered 314 (dso). So no jump dodge from a stand: a side dash, or when dashes are bored a
              * walk off the shot's path. */
-            int jd = !v2 && act == 16 && bok(MV_JUMP) && (rnd < G[G_JDODGE].v || !bok(MV_DODGE));
+            int jd = !v2 && act == 16 && !bx_jump && bok(MV_JUMP) && (rnd < G[G_JDODGE].v || !bok(MV_DODGE));
             if (jd) { st = JSHOT; t = 0; jfired = 0; bore[MV_JUMP] += 1; }
             else if (bok(MV_DODGE)) { st = DASH; t = 0; side = dside; bore[MV_DODGE] += 1; }
             else if (dside > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }
             else if (dside < 0) { l |= LV_LEFT; r |= LV_LEFT; }
-        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && bok(MV_FDASH) && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
+        } else if (!v2 && G[G_FDASH].v > 0.5f && !fdcd && !bx_dash && bok(MV_FDASH) && lock && los && !odown && (rb(P + 0x1DE) & 1) && shot == 1 &&
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             br = 4;
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
             bore[MV_FDASH] += 1;
-        } else if (!v2 && G[G_FDFAR].v > 0.5f && !fdcd && bok(MV_FDASH) && lock && los && !odown && dist > G[G_FAR].v &&
+        } else if (!v2 && G[G_FDFAR].v > 0.5f && !fdcd && !bx_dash && bok(MV_FDASH) && lock && los && !odown && dist > G[G_FAR].v &&
                    (act == 0 || act == 16)) {
             br = 11;   /* close-in dash: forward (along the yaw, so only when locked) from beyond far_dist */
             st = DASH; t = 0; side = 0; fdcd = (int)G[G_FDCD].v;
@@ -604,7 +701,7 @@ void bot_inputs(void)
                 st = DASH; t = 0; side = detour; covtry++; bore[MV_DODGE] += 1;
             } else if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }   /* guard shot still locked out: walk the detour */
             else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
-        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && bok(MV_JUMP) && lock && !odown && !los && los_air && act == 16 &&   /* not from a stand (above) */
+        } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && !bx_jump && bok(MV_JUMP) && lock && !odown && !los && los_air && act == 16 &&   /* not from a stand (above) */
                    ((rb(P + 0x1DE) & 1) || (rb(P + 0x1DD) & 1) || cready)) {
             br = 6;
             st = JSHOT; t = 0; jfired = 0; jcd = (int)G[G_JCD].v;   /* behind cover: jump and fire from the apex */
@@ -636,7 +733,7 @@ void bot_inputs(void)
                  * special_shots.md). From a sideways walk the R / L guard attack keeps sliding (runs gsR / gsL). */
                 int rdy[3] = { rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, cready }, pick = -1;
                 float best = 0.1f;
-                int gok = act == 16 && strafing && dist <= G[G_GDIST].v;   /* guard: sideways walk, close enough */
+                int gok = act == 16 && strafing && dist <= G[G_GDIST].v && !bx_guard;   /* guard: sideways walk, close enough */
                 for (int o = 0; o < 6; o++)
                     if (rdy[o % 3] && (o < 3 || gok)) {
                         float v = wweight(o, mid), fv = 0;   /* plus the best shot that can be queued behind it (QOK) */
@@ -730,8 +827,10 @@ void bot_inputs(void)
         if (kd >= 73 && kd <= 78) { lz++; if (rs(P + 0x200 + k * 0x20 + 2) & 0x400) lzh++; }
     }
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f rr %d rl %d sl %d\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f rr %d rl %d sl %d bt %.1f hr %04x hf %04x\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
-                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh, br, bore[MV_JUMP], rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, shotlock);
+                     floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh, br, bore[MV_JUMP], rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, shotlock, btc,
+                     /* hit record obj+0x48 (slot << 8 | kind, damage.md) and that enemy slot's flags (bit 15 = burst) */
+                     (uint16_t)rs(P + 0x48), (uint16_t)rs(O + 0x200 + 0x20 * ((rs(P + 0x48) >> 8) & 31) + 2));
 }

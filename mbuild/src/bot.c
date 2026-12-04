@@ -161,7 +161,7 @@ static int bomb_slot(int m, float *bx, float *bz, float *rad, int *agep)
     return -1;
 }
 enum { LV_SHOT = 1, LV_TURBO = 2, LV_DOWN = 0x10, LV_UP = 0x20, LV_RIGHT = 0x40, LV_LEFT = 0x80 };
-enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT };
+enum { IDLE, JUMP, CANCEL, DASH, DASHCANCEL, JSHOT, LEAD };
 enum { MV_JUMP, MV_DODGE, MV_FDASH, MV_N };   /* every jump (turn, shot, dodge) shares MV_JUMP */
 static float bore[MV_N];
 static int bok(int m);
@@ -507,10 +507,42 @@ static int turn_choice(int err, float pm)
     return best;
 }
 
+/* Dash lead (user, 2026-12-04: lead your aim before entering a dash, even if it then dashes somewhere you did not
+ * expect; planned dashes only, dodges go at once). The yaw does not turn during the dash (action 31 is not a stick-turn
+ * action, aim_block.md) and the lock drops past 0x17FF, which happened in 68 of 153 locked dash starts (runs jt1 / jna /
+ * jnb). The dash's displacement is measured from the bot's own dashes (start to the first frame out of actions 31 / 32
+ * / 34), in the robot's frame at the start: forward (-sin h, cos h), right (cos h, sin h) (yaw 0 faces +z, the right is
+ * +x: runs defwd / deright2). Side 0 forward, 1 right, 2 left. No sample yet: no lead. */
+static float dsum[3][2]; static int dn[3];
+static int16_t bearing(float x, float z, float ox, float oz)   /* the yaw whose forward vector points from (x,z) to (ox,oz) */
+{
+    return (int16_t)(int)lrintf(atan2f(-(ox - x), oz - z) * 32768.0f / 3.14159265f);
+}
+/* the bearing to the opponent from the dash's midpoint, the dash taken along the led yaw (a few rounds, as the led yaw
+ * moves the midpoint); at most 0x1600 from obj+0x84, so the lock (kept to 0x17FF) holds while turning */
+static int dash_lead(int side, int16_t *out)
+{
+    int k = side > 0 ? 1 : side < 0 ? 2 : 0;
+    if (!dn[k]) return 0;
+    float x = rf(P + 0x8), z = rf(P + 0x10), ox = rf(O + 0x8), oz = rf(O + 0x10), fw = dsum[k][0] / dn[k], rt = dsum[k][1] / dn[k];
+    int16_t base = rs(P + 0x84), L = base;
+    for (int i = 0; i < 4; i++) {
+        float h = L * 3.14159265f / 32768.0f;
+        float mx = x + 0.5f * (fw * -sinf(h) + rt * cosf(h)), mz = z + 0.5f * (fw * cosf(h) + rt * sinf(h));
+        int16_t off = (int16_t)(bearing(mx, mz, ox, oz) - base);
+        if (off > 0x1600) off = 0x1600;
+        if (off < -0x1600) off = -0x1600;
+        L = (int16_t)(base + off);
+    }
+    *out = L;
+    return 1;
+}
+
 void bot_inputs(void)
 {
     static int on = -1;
     static FILE *log;
+    static int16_t lead_ang; static int dk = -1, dmeas; static float dx0, dz0, dh0;
     static int st = IDLE, t, side = 1, shotlock, strafe, fire, firel, firec, guard, safe, v2, aimok, strafing, fdcd, cqt;
     static int covtry;
     static int csteer, jcd, jfired, jy0ok, jtest, jtt, detour, qc, qlast = -1, qt;
@@ -660,7 +692,7 @@ void bot_inputs(void)
     if (blast_on) { int sd; bx_guard = blast_eval(&sd, 78) >= 0; bx_jump = blast_eval(&sd, 143) >= 0; bx_dash = blast_eval(&sd, 70) >= 0; }
     if (btc >= 0 && (tc < 0 || btc < tc)) { tc = btc; dside = bside; tk = 0; }
     int lock = rb(P + 0xA0), cready = rb(P + 0x1DF) & 1;    /* lock-on flag; C ready bit 0 (aim_block.md, weapons.md) */
-    int16_t want = rs(P + 0x84);
+    int16_t want = st == LEAD ? lead_ang : rs(P + 0x84);   /* the spring chases the dash lead while leading */
     /* Gunblade's attract-demo spring (k 0.04, d 0.9 with a target) on the aim yaw: v = d (v + k (T - aim)) */
     if (!aimok) { aim = rs(P + 0x184); aimv = 0; aimok = 1; }
     aimv = G[G_D].v * (aimv + G[G_K].v * (int16_t)(want - (int16_t)(int)aim));
@@ -766,11 +798,13 @@ void bot_inputs(void)
                    dist >= G[G_FDMIN].v && dist <= G[G_FDMAX].v && (act == 0 || act == 16)) {
             br = 4;
             st = DASH; t = 0; side = 0; shotlock = 0; fdcd = (int)G[G_FDCD].v;   /* forward-dash attack */
+            if (G[G_TURN].v > 0.5f && dash_lead(side, &lead_ang)) st = LEAD;
             bore[MV_FDASH] += 1;
         } else if (!v2 && G[G_FDFAR].v > 0.5f && !fdcd && !bx_dash && bok(MV_FDASH) && lock && los && !odown && dist > G[G_FAR].v &&
                    (act == 0 || act == 16)) {
             br = 11;   /* close-in dash: forward (along the yaw, so only when locked) from beyond far_dist */
             st = DASH; t = 0; side = 0; fdcd = (int)G[G_FDCD].v;
+            if (G[G_TURN].v > 0.5f && dash_lead(side, &lead_ang)) st = LEAD;
             bore[MV_FDASH] += 1;
         } else if (cover_try) {   /* behind cover: guard attack, else dash around (see "cover" gene) */
             br = 5;
@@ -779,6 +813,7 @@ void bot_inputs(void)
                 guard = 4; shotlock = (int)G[G_SHOTLOCK].v; covtry++;
             } else if (detour && bok(MV_DODGE)) {
                 st = DASH; t = 0; side = detour; covtry++; bore[MV_DODGE] += 1;
+                if (G[G_TURN].v > 0.5f && lock && dash_lead(side, &lead_ang)) st = LEAD;
             } else if (detour > 0) { l |= LV_RIGHT; r |= LV_RIGHT; }   /* guard shot still locked out: walk the detour */
             else if (detour < 0) { l |= LV_LEFT; r |= LV_LEFT; }
         } else if (!v2 && G[G_JSHOT].v > 0.5f && !jcd && !bx_jump && bok(MV_JUMP) && lock && !odown && !los && los_air && act == 16 &&   /* not from a stand (above) */
@@ -863,7 +898,7 @@ void bot_inputs(void)
              * the turn to the walk: raise the yaw = left lever down / right up (aim_block.md), so while walking forward
              * one lever lets go instead. */
             if (!csteer && !v2 && G[G_TURN].v > 0.5f && lock && ad > 0x1FF && ground) {
-                turn = turn_choice(diff, PM_LOCK);
+                turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), PM_LOCK);   /* user: the spring for all turns */
                 if (turn && (l & LV_UP) && (r & LV_UP)) { if (turn > 0) l &= (uint8_t)~LV_UP; else r &= (uint8_t)~LV_UP; }
                 else if (turn > 0) { l |= LV_DOWN; r |= LV_UP; }
                 else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
@@ -904,11 +939,37 @@ void bot_inputs(void)
         if (t > 30 && (act == 0 || act == 15 || act == 16 || act == 17)) st = IDLE;
         if (t > 300) st = IDLE;
         break;
+    case LEAD:   /* planned dash: stick-turn (standing, the spring on the lead) until within 0x1FF of the lead, then dash.
+                    Given up on a shot coming, the lock lost, the opponent down, or after 62 frames (twice the model's 31
+                    for the largest lead 0x1600 at P locked, the turn model of aim_block.md) */
+        if (tc >= 0 || !lock || odown || !ground || t > 62) { st = IDLE; t = 0; break; }
+        dash_lead(side, &lead_ang);
+        {
+            int16_t e = (int16_t)(lead_ang - rs(P + 0x184));
+            if ((e < 0 ? -e : e) <= 0x1FF) { st = DASH; t = 0; }
+            else {
+                turn = turn_choice((int16_t)((int16_t)(int)aim - rs(P + 0x184)), PM_LOCK);
+                if (turn > 0) { l |= LV_DOWN; r |= LV_UP; } else if (turn < 0) { l |= LV_UP; r |= LV_DOWN; }
+            }
+        }
+        break;
     case DASHCANCEL:   /* opposite direction + turbo -> action 32 */
         if (t <= 3) { uint8_t d = (side > 0 ? LV_LEFT : LV_RIGHT) | LV_TURBO; l |= d; r |= d; }
         else if (act != 31 && act != 32) st = IDLE;
         if (t > 40) st = IDLE;
         break;
+    }
+    {   /* dash displacement samples (dash lead above): from the first frame in action 31 of a dash the bot started to the
+           first frame in none of 31 / 32 / 34, in the robot's frame at the start; not when knocked out of it */
+        if (st == DASH && act == 31 && dk < 0) { dk = side > 0 ? 1 : side < 0 ? 2 : 0; dx0 = rf(P + 0x8); dz0 = rf(P + 0x10); dh0 = rs(P + 0x184) * 3.14159265f / 32768.0f; dmeas = 1; }
+        else if (dk >= 0 && act != 31 && act != 32 && act != 34) {
+            float ex = rf(P + 0x8) - dx0, ez = rf(P + 0x10) - dz0, fw = ex * -sinf(dh0) + ez * cosf(dh0), rt = ex * cosf(dh0) + ez * sinf(dh0);
+            if (dmeas && act != 19 && act != 20 && act != 26) {   /* actions 19 / 20 / 26: hit (damage_detail.md) */
+                dsum[dk][0] += fw; dsum[dk][1] += rt; dn[dk]++;
+                if (log) fprintf(log, "%llu dash sample side %d fwd %.1f right %.1f n %d\n", (unsigned long long)m2.frame, dk, fw, rt, dn[dk]);
+            }
+            dk = -1;
+        }
     }
     if (guard) { guard--; l = (uint8_t)((l & 0x0F) | LV_RIGHT); r = (uint8_t)((r & 0x0F) | LV_LEFT); }   /* inward */
     m2_inputs.in1 = (uint8_t)~l;
@@ -919,10 +980,10 @@ void bot_inputs(void)
         if (kd >= 73 && kd <= 78) { lz++; if (rs(P + 0x200 + k * 0x20 + 2) & 0x400) lzh++; }
     }
     if (log) fprintf(log, "%llu st %d t %d act %d shot %d ph %d diff %d tc %.1f side %d hp %d/%d in %02x %02x"
-                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f rr %d rl %d sl %d bt %.1f hr %04x hf %04x\n",
+                     " lock %d c %d tk %d blk %d aim %d turn %d oact %d dist %.0f fl %.2f gfl %.2f y %.2f los %d air %d jy0 %.2f bomb %d land %.0f brad %.1f blast %d yaw %d lz %d lzh %d br %d bj %.2f rr %d rl %d sl %d bt %.1f hr %04x hf %04x brg %d lead %d\n",
                      (unsigned long long)m2.frame, st, t, act, shot, phase, diff, tc, dside, rs(P + 0x1D0), rs(O + 0x1D0),
                      m2_inputs.in1, m2_inputs.in2, lock, cready, tk, blockable, (int)aim, turn, oact, dist,
                      floor_h(rf(P + 0x8), rf(P + 0x10)), rf(P + 0x154), rf(P + 0xC), los, los_air, jy0ok ? jy0 : 0.0f, bs, bland, brad, inblast, rs(P + 0x184), lz, lzh, br, bore[MV_JUMP], rb(P + 0x1DE) & 1, rb(P + 0x1DD) & 1, shotlock, btc,
                      /* hit record obj+0x48 (slot << 8 | kind, damage.md) and that enemy slot's flags (bit 15 = burst) */
-                     (uint16_t)rs(P + 0x48), (uint16_t)rs(O + 0x200 + 0x20 * ((rs(P + 0x48) >> 8) & 31) + 2));
+                     (uint16_t)rs(P + 0x48), (uint16_t)rs(O + 0x200 + 0x20 * ((rs(P + 0x48) >> 8) & 31) + 2), bearing(rf(P + 0x8), rf(P + 0x10), rf(O + 0x8), rf(O + 0x10)), st == LEAD ? lead_ang : 0);
 }

@@ -949,6 +949,18 @@ inward while rising) and **watari dash** (dash, then the opposite direction + tu
   frames after it 3412 -> 1625; the locked share of fight frames 83.7% -> 80.6%. In the locked turn frames the yaw
   moved toward obj+0x84 in 1384 of 1388 (jt1); the error still grew in about half of them (the opponent circling
   close). Most lock losses left happen in dashes (31) and guard attacks (14), where the stick turn does not act.
+  User (2026-12-04): lead the aim before entering a dash, even if it then dashes somewhere unexpected; planned dashes
+  only (forward-dash attack, close-in dash, cover detour dash), dodges go at once; the spring for all turns (the
+  locked turn now steers at the spring's aim too). State LEAD: stick-turn (the spring chasing the lead) until within
+  0x1FF of the lead, then dash; given up on a threat, a lost lock, the opponent down, leaving the ground actions or
+  after 62 frames (twice the turn model's 31 frames for the largest lead 0x1600 at P locked). Lead = the bearing to the
+  opponent from the dash's midpoint, the dash taken along the led yaw, capped at 0x1600 from obj+0x84 (the lock is
+  kept to 0x17FF). The dash displacement is measured from the bot's own dashes (start of 31 to the first frame out of
+  31/32/34, robot frame at the start; not when hit): runs dl*: right +295, left -260, forward 188-314; no sample yet =
+  no lead. bearing() matched obj+0x84 (median error 5-39 per run). Runs dlt/dla/dlb (the same 3 pairings) against
+  jt1/jna/jnb: planned locked dashes that lost the lock 53 of 95 -> 36 of 76, but those lost within 10 frames (when the
+  dash shot fires) 8 -> 25. At close range a dash past the opponent swings obj+0x84 by 18000-29000, beyond the whole
+  lock window, so no lead keeps it; leads waited 17-24 frames on average, 80 of 134 reached the dash.
 - Cover (user: with an obstacle between them and the enemy, try guard + weapon and going around by dashing, jump only
   as a last resort). Locked, no line of sight, action 0/16: the ready guard attack with the highest guard weight
   (levers inward + shot, action 14), else a side dash toward detour_side, else walk the detour while the shot lock

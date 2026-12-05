@@ -1600,3 +1600,22 @@ wf_9129f464-484, each finding re-checked against its source):
   per-span LOD, 4-bit trilinear alpha), not Model 2 numbers.
 - What would settle it: the Model 2B-CRX manual ("Texturing", "Data Format"), captures of known textures from a
   real board, the log RAM width from the board's chips.
+
+## Shadows draw all their faces (2026-12-04)
+
+User: "the shadow geometry appears to be culling faces, when it shouldn't. it needs to draw all faces to stay filled".
+
+- How the game draws a shadow: the robot's own part chain a second time, flattened by copro scale command 0x13 with
+  y = 1.0e-10 (0x2EDBE6FF, lda at 0x351A4), drawn through 0x8E030 (call at 0x3521C) and 0x8E200 (call at 0x35304).
+  Solid, opaque, untextured (th0 0x00C0), luma 255, window 8.
+- No polygon bit marks a shadow. The flattened object matrix does: |det| 1e-8..1.6e-7 on every shadow object in the
+  captures, 1 for robots and scenery, 0.0013..0.0029 for the HUD window (work/scratch/shadow).
+- Some shadow models are one-sided (attr bit 17 clear: Viper II 0xA30E28/0xA30F13/0xA3106C/0xA31121, Fei-Yen
+  0xA8F21E/0xA8F24D/0xA8F2DA/0xA8F309, Temjin 0x9E5345/0x9E5430/0x9E5663). The back-face rule (MAME check_culling)
+  dropped their away-facing faces: holes up to 351 native px (Viper II f2240), 4-31 px every frame for Fei-Yen.
+- PORT CHANGE (m2geo.c): while an object with |det| < 1e-5 is parsed, its polygons skip the back-face rule. The
+  cutoff sits in the measured gap (1.6e-7 .. 0.0013). Turning the cull off for everything was wrong: it shows robot
+  inner faces.
+- Result: Viper II holes 1317 px -> 0, Fei-Yen 291 -> 0; every non-shadow polygon identical in all 63 frames
+  compared. The relay links the same m2geo.o.
+- Not captured: Belgdor, Dorkas, Bal-Bas-Bow, Apharmd, Raiden.

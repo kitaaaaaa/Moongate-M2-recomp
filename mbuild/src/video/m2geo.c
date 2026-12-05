@@ -269,6 +269,17 @@ static int clip_polygon(const PV *v, int n, PV *out, Plane pl)
 }
 
 static uint8_t cur_bank;   /* bank of the object being parsed (M2GEO_BANK1_WORD) */
+/* USER/PORT CHANGE (user: "the shadow geometry appears to be culling faces, when it shouldn't. it needs to draw
+ * all faces to stay filled"): set while a shadow object is parsed, so its polygons skip the back-face rule.
+ * The game draws a robot's shadow as the robot's own parts again, flattened by copro scale y = 1.0e-10
+ * (0x2EDBE6FF, lda at 0x351A4, command 0x13), through 0x8E030 (call at 0x3521C) and 0x8E200 (call at 0x35304).
+ * No attr or texture-header bit marks a shadow; the flattened object matrix does: measured |det| 1e-8..1.6e-7 on
+ * every shadow object, against 1 for robots/scenery and 0.0013..0.0029 for the HUD window (work/scratch/shadow
+ * captures). Some shadow models have attr bit 17 clear (e.g. Viper II 0xA3106C/0xA31121, Fei-Yen 0xA8F21E/0xA8F2DA)
+ * and lost faces to the back-face rule, leaving holes up to 351 native px (Viper II f2240). Deviates from MAME,
+ * which culls them (check_culling). */
+static uint8_t shadow_obj;
+#define M2GEO_SHADOW_DET 1e-5f   /* |det| below this = flattened shadow matrix (measured gap: 1.6e-7 .. 0.0013) */
 
 static uint16_t tex16(uint32_t addr)
 {
@@ -303,7 +314,7 @@ static void process_polygon(int nv, uint32_t attr)
     texlod += R.log_ram[cb[10] & 0x7fff];
 
     int cull = 0;
-    if (((attr >> 17) & 1) == 0 && (cb[9] & 0x00800000)) cull = 1;
+    if (((attr >> 17) & 1) == 0 && (cb[9] & 0x00800000) && !shadow_obj) cull = 1;   /* USER/PORT CHANGE: shadows draw all faces (shadow_obj) */
     if (((attr >> 8) & 3) == 0) cull = 1;
     if (R.master_z_clip != 0xff && (int32_t)(1.0 / min_z) > (int32_t)R.master_z_clip) cull = 1;
     if (max_z < 0) cull = 1;
@@ -678,8 +689,14 @@ static const uint32_t *geo_command(uint32_t op, const uint32_t *in, const uint32
         else { obp = &G.pram0[oba & 0x7fff]; obend = G.pram0 + 0x8000; }
         if (obc == 0) obc = 0xfffff;
         cur_bank = (oba & 0x01800000) == 0x00800000 && (oba & 0x7fffff) >= M2GEO_BANK1_WORD;
+        {   /* USER/PORT CHANGE: shadow object = flattened matrix (see shadow_obj) */
+            const float *m = G.matrix;
+            float det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4]);
+            shadow_obj = fabsf(det) < M2GEO_SHADOW_DET;
+        }
         parse_object(obp, obc, (G.mode & 2) == 0, (G.mode & 1) != 0, obend);
         cur_bank = 0;
+        shadow_obj = 0;
         break;
     }
     case 0x02: case 0x12: {             /* direct data */

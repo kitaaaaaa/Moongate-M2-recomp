@@ -1635,3 +1635,16 @@ User: "set the export version of the relay", "there's no internal region setting
   Measured (work/scratch/region/set, test hub regtest, network up at relay frame 366):
   - old relay: the warning at frame 700, the SEGA logo at frame 1000
   - new relay: the SEGA logo at 450, the title at 550, the attract demo at 700
+
+## VR colours: standard-look duplicates removed (2026-12-04)
+
+User: "some of the alternate colors still have the color of the normal robot on them". Research (workflow wf_b355561f-42d,
+scratch work/scratch/vrcol2):
+- PC colours 0 and 1 are the PC's own standard colours (FUN_005cbf60: 1P colour 0x69FFF0[m] = 0, 2P colour 0x6A0010[m] = 1
+  with colour select off); their ramp pairs are the arcade's standard 1P / 2P pairs. Added as (A, B, A, B) they became
+  choices 8 and 9 of every machine, which looked like the standard robot. PORT CHANGE (tools/vrcolours.py): a PC
+  colour whose pair is one of choice 0's standard pairs is left out (16 -> 14 choices per machine).
+- Not a port bug (user agreed, "you are right on the colors"): on every robot 31-65% of polygons use fixed palette
+  entries (grey rows, shared ramp rows 11/13/15, side-specific entries such as Fei-Yen 0x15B / 0x362, Bal-Bas-Bow 0x17E /
+  0x347) that no colour choice changes, on the PS2 too; several PS2 / PC records also keep one standard ramp.
+- Fei-Yen side 1 row 7 is reloaded from ramp 0x2FB7D50 (outside the machine ids) during a fight; not substituted.

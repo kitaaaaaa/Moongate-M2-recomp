@@ -81,7 +81,13 @@ def main():
     lines, counts = [], []
     for m in range(8):
         seen, ch = set(), []
-        for c in A[m] + B[m]:   # PS2 first, then PC; a choice equal in all 4 ramps to an earlier one is left out
+        # PORT CHANGE (user report 2026-12-04: "some of the alternate colors still have the color of the normal robot
+        # on them"): PC colours 0 and 1 are the PC's own standard colours (FUN_005cbf60: 1P colour 0x69FFF0[m] = 0,
+        # 2P colour 0x6A0010[m] = 1 when colour select is off); their ramp pairs are the arcade's standard 1P / 2P
+        # pairs (ids 4m, 4m+1 / 4m+2, 4m+3, measured for every machine). As (A, B, A, B) they gave choices that show
+        # the standard robot (1P or 2P look). A PC colour whose pair is a standard pair of choice 0 is left out.
+        std = {(A[m][0][0], A[m][0][1]), (A[m][0][2], A[m][0][3])}
+        for c in A[m] + [c for c in B[m] if (c[0], c[1]) not in std]:   # PS2 first, then PC; a choice equal in all 4 ramps to an earlier one is left out
             if c not in seen:
                 seen.add(c); ch.append(c)
         counts.append(len(ch))

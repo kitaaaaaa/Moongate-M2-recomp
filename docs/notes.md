@@ -1243,6 +1243,15 @@ prog.bin; copro and sound objects reused from mbuild. Runs (work/vonr/runs):
   watched fight, continue and versus matches the owning board (rdA2 relay f26427 CPU Temjin c0 = master f25479).
   Open: the relay's attract demo still colours its robots with the players' choices (side 0 master, side 1 slave).
 
+- Bal-Bas-Bow colours (user, 2026-12-04: they change only partially). Measured (workflow wf_41a2fdf5-cbe, work/scratch/
+  bbbcol, runs c0 / c4 / g0-g6): about 43% of its polygons use palette entry 0x17E (0xFC4E: R row 14, G row 2, B row
+  31, a fixed purple), used by no other machine, written only at boot (f13 0x296CC-0x29720, f301 0x2A8F8 from
+  0x2FB7090) and by no ramp loader; vrcol rewrites only its ramp rows (1/3 fight, 9/11 select), 21-34% of its
+  polygons (other machines' ramps cover 46-70%; their fixed parts are mostly grey / black). The home versions do
+  the same: the PS2 choice table 0x31F040 is read only at 0x14B148 in FUN_0014ac50, which substitutes only the 40
+  arcade machine ramps; PS2 records hold 4 ramp ids, the PC table 2 ramps per colour; neither can address rows
+  14 / 2 / 31. So no home colour exists for the purple; nothing changed.
+
 ## Network link (port change, user's choice 2026-12-03)
 
 The user: "skip emulating the real network hardware entirely and do a modern implementation where master/relay/slave

@@ -22,6 +22,12 @@ PATCHES = {}
 VONR_PATCHES = {
     0x22a14: ['{ extern int vonr_relay_take(int slot, int status); int t_ = vonr_relay_take((int)c->r[22], (int)c->r[20]);',
               '  if (t_ >= 0) { c->r[23] = c->r[22]; if (t_) goto L_22a34; goto L_22a44; } }'],
+    # USER/PORT CHANGE (user 2026-12-04, "Yes, skip it": skip the Relay's Japan-only warning, as the USA boards have
+    # none): main mode 0 (0x2670) draws "THIS GAME IS TO BE USED ONLY IN JAPAN" (data ROM 0x2EA2918) for 0x234 frames
+    # while 0x501DB4 == 0; once shown it sets 0x501DB4 = 1 (0x2774) and later passes take 0x272C, which advances the
+    # main mode 0x501DD0 at once. 0x501DB4 has no other reader (writers 0x2774, 0xF19FC init). So at 0x26B4 always
+    # take that already-shown branch.
+    0x26b4: ['goto L_272c;'],
 }
 
 

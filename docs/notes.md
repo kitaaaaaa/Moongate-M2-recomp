@@ -1619,3 +1619,19 @@ User: "the shadow geometry appears to be culling faces, when it shouldn't. it ne
 - Result: Viper II holes 1317 px -> 0, Fei-Yen 291 -> 0; every non-shadow polygon identical in all 63 frames
   compared. The relay links the same m2geo.o.
 - Not captured: Belgdor, Dorkas, Bal-Bas-Bow, Apharmd, Raiden.
+
+## Relay: no region setting; Japan warning skipped (2026-12-04)
+
+User: "set the export version of the relay", "there's no internal region setting?", then "Yes, skip it".
+
+- The Relay program has no region, destination or language setting. None was found in the ROM header, EEPROM,
+  backup RAM, DIP switches or test menu. Region is compiled into each set's low program ROMs (.15/.16; MAME lists
+  von Export / vonu USA / vonj Japan as separate program pairs and vonr only as Japan). The vonr/vonu ROMs differ only
+  in the low 1 MB of the program. Details: work/scratch/region.
+- Its only Japan-specific part is main mode 0 (0x2670): the "THIS GAME IS TO BE USED ONLY IN JAPAN" warning (data
+  ROM 0x2EA2918), 0x234 frames, once per power-on (flag 0x501DB4, set at 0x2774; no other reader). vonu's mode 0
+  (0x3C40) only advances the mode.
+- PORT CHANGE (tools/i960recomp.py VONR_PATCHES 0x26B4): always take the game's own "already shown" branch 0x272C.
+  Measured (work/scratch/region/set, test hub regtest, network up at relay frame 366):
+  - old relay: the warning at frame 700, the SEGA logo at frame 1000
+  - new relay: the SEGA logo at 450, the title at 550, the attract demo at 700
